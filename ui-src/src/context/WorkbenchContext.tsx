@@ -25,8 +25,8 @@ interface WorkbenchContextValue {
   refreshUnreadMessages: () => Promise<void>;
   reloadMeta: () => Promise<void>;
   relogin: () => Promise<void>;
-  pendingExecutionNav: { projectId: number; executionId: number } | null;
-  setPendingExecutionNav: (nav: { projectId: number; executionId: number } | null) => void;
+  pendingExecutionNav: { projectId: number; executionId: number; taskId?: number } | null;
+  setPendingExecutionNav: (nav: { projectId: number; executionId: number; taskId?: number } | null) => void;
   remember: (key: string, value: unknown) => Promise<void>;
   recall: <T = unknown>(key: string) => Promise<T | null>;
 }
@@ -48,7 +48,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [projects, setProjects] = useState<Project[]>([]);
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [unreadMessageCount, setUnreadMessageCount] = useState(0);
-  const [pendingExecutionNav, setPendingExecutionNav] = useState<{ projectId: number; executionId: number } | null>(null);
+  const [pendingExecutionNav, setPendingExecutionNav] = useState<{ projectId: number; executionId: number; taskId?: number } | null>(null);
 
   const applyTheme = useCallback((appearance?: string, tokens?: Record<string, string>) => {
     const dark = appearance === 'dark';

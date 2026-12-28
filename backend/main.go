@@ -10,7 +10,7 @@ import (
 )
 
 // buildVersion is overridden at package time via -ldflags; must match manifest.json version.
-var buildVersion = "0.1.0"
+var buildVersion = "0.1.1"
 
 func main() {
 	version := buildVersion

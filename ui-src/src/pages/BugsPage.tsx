@@ -295,7 +295,7 @@ export const BugsPage: React.FC = () => {
 
       <Drawer
         open={Boolean(detail)}
-        width={650}
+        width="min(920px, 88vw)"
         onClose={() => setDetail(null)}
         title={detail ? `#${detail.id} ${detail.title}` : ''}
         extra={

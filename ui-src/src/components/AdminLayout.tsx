@@ -38,6 +38,7 @@ import { openExternalUrl } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
 import { MessageBellPopover } from './MessageBellPopover';
+import { UserProfilePopover } from './UserProfilePopover';
 
 const { Header, Sider, Content } = Layout;
 
@@ -143,7 +144,6 @@ export const AdminLayout: React.FC = () => {
 
   const selectedRoute = location.pathname === '/' ? '/' : `/${location.pathname.split('/')[1]}`;
   const currentMeta = routeMeta[selectedRoute] || { group: t.appName, title: t.navMy };
-  const userLabel = status?.profile?.realname || status?.profile?.account || '';
   const channelBadgeStatus = status?.restApiAvailable && status?.pageApiAvailable
     ? 'success'
     : status?.restApiAvailable || status?.pageApiAvailable
@@ -340,14 +340,12 @@ export const AdminLayout: React.FC = () => {
               >
                 <Badge status={channelBadgeStatus} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {connectionName}{userLabel ? ` · ${userLabel}` : ''}
+                  {connectionName}
                 </span>
               </span>
             </Flex>
 
             <Space size={SPACE.xs} style={{ flexShrink: 0 }}>
-              <MessageBellPopover />
-              <Divider type="vertical" style={{ margin: '0 2px' }} />
               <Tag
                 color={writeMode ? 'warning' : 'default'}
                 icon={writeMode ? <UnlockOutlined /> : <LockOutlined />}
@@ -367,6 +365,8 @@ export const AdminLayout: React.FC = () => {
                   {t.refresh}
                 </Button>
               </Tooltip>
+              <MessageBellPopover />
+              <UserProfilePopover />
             </Space>
           </Flex>
         </Header>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -26,6 +26,7 @@ import {
   ClockCircleOutlined,
   DeleteOutlined,
   EditOutlined,
+  ExportOutlined,
   FileTextOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -33,10 +34,14 @@ import {
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
+import { AnimatedNumber } from '../components/AnimatedNumber';
 import { CopyableId } from '../components/CopyableId';
+import { DailyReportAction } from '../components/DailyReportAction';
+import { DashboardCharts } from '../components/DashboardCharts';
+import { DashboardGreetingBanner } from '../components/DashboardGreetingBanner';
 import { KpiCard } from '../components/KpiCard';
-import { PageHeader } from '../components/PageHeader';
 import { PriorityTag, SeverityTag, StatusTag } from '../components/StatusTag';
+import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { Bug, MyDashboardData, Story, Task, Todo } from '../types/zentao';
@@ -45,14 +50,42 @@ type TabKey = 'todos' | 'tasks' | 'bugs' | 'stories';
 
 export const MyDashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { connectionId, locale, t, writeMode, refreshTick, users, setPendingExecutionNav } = useWorkbench();
+  const { connectionId, locale, t, writeMode, refreshTick, status, users, setPendingExecutionNav } = useWorkbench();
   const [activeTab, setActiveTab] = useState<TabKey>('tasks');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [data, setData] = useState<MyDashboardData | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
+  const [activeTaskAction, setActiveTaskAction] = useState<string | undefined>(undefined);
   const [todoModalOpen, setTodoModalOpen] = useState(false);
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
   const [todoForm] = Form.useForm();
+
+  const openTaskDrawer = (id: number, action?: string) => {
+    setActiveTaskAction(action);
+    setActiveTaskId(id);
+  };
+
+  const assigneeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    if (status?.profile?.account) {
+      map.set(status.profile.account, status.profile.realname || status.profile.account);
+    }
+    for (const u of users) {
+      if (u.account) map.set(u.account, u.realname || u.account);
+    }
+    for (const item of data?.assignedTasks || []) {
+      if (item.assignedTo && item.assignedTo !== 'closed' && !map.has(item.assignedTo)) {
+        map.set(item.assignedTo, item.assignedName || item.assignedTo);
+      }
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([account, name]) => ({
+        value: account,
+        label: name && name !== account ? `${name} (${account})` : account,
+      }));
+  }, [status?.profile, users, data?.assignedTasks]);
 
   const load = useCallback(async () => {
     if (!connectionId) return;
@@ -135,17 +168,15 @@ export const MyDashboardPage: React.FC = () => {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <PageHeader
-        title={t.navMy}
-        subtitle={
-          data?.profile
-            ? `${data.profile.realname || data.profile.account} (@${data.profile.account}${data.profile.role ? ` · ${data.profile.role}` : ''})`
-            : undefined
-        }
+      <DashboardGreetingBanner
+        data={data}
         extra={
-          <Button type="primary" icon={<PlusOutlined />} disabled={!writeMode || data?.pageApiAvailable === false} onClick={openCreateTodo}>
-            {t.create} Todo
-          </Button>
+          <Space size={8} wrap>
+            <DailyReportAction data={data} />
+            <Button type="primary" icon={<PlusOutlined />} disabled={!writeMode || data?.pageApiAvailable === false} onClick={openCreateTodo}>
+              {t.create} Todo
+            </Button>
+          </Space>
         }
       />
 
@@ -213,6 +244,8 @@ export const MyDashboardPage: React.FC = () => {
         </Col>
       </Row>
 
+      <DashboardCharts data={data} />
+
       <Card
         bordered
         title={
@@ -220,10 +253,46 @@ export const MyDashboardPage: React.FC = () => {
             value={activeTab}
             onChange={setActiveTab}
             options={[
-              { value: 'todos', label: locale === 'en' ? `Todos (${data?.todos?.length ?? 0})` : `我的待办 (${data?.todos?.length ?? 0})` },
-              { value: 'tasks', label: locale === 'en' ? `Tasks (${data?.taskCount ?? 0})` : `指派任务 (${data?.taskCount ?? 0})` },
-              { value: 'bugs', label: `Bugs (${data?.bugCount ?? 0})` },
-              { value: 'stories', label: locale === 'en' ? `Stories (${data?.storyCount ?? 0})` : `指派需求 (${data?.storyCount ?? 0})` },
+              {
+                value: 'todos',
+                label: (
+                  <>
+                    {locale === 'en' ? 'Todos (' : '我的待办 ('}
+                    <AnimatedNumber value={data?.todos?.length ?? 0} duration={480} bounceOnChange={false} />
+                    {')'}
+                  </>
+                ),
+              },
+              {
+                value: 'tasks',
+                label: (
+                  <>
+                    {locale === 'en' ? 'Tasks (' : '指派任务 ('}
+                    <AnimatedNumber value={data?.taskCount ?? 0} duration={480} bounceOnChange={false} />
+                    {')'}
+                  </>
+                ),
+              },
+              {
+                value: 'bugs',
+                label: (
+                  <>
+                    {'Bugs ('}
+                    <AnimatedNumber value={data?.bugCount ?? 0} duration={480} bounceOnChange={false} />
+                    {')'}
+                  </>
+                ),
+              },
+              {
+                value: 'stories',
+                label: (
+                  <>
+                    {locale === 'en' ? 'Stories (' : '指派需求 ('}
+                    <AnimatedNumber value={data?.storyCount ?? 0} duration={480} bounceOnChange={false} />
+                    {')'}
+                  </>
+                ),
+              },
             ]}
           />
         }
@@ -284,25 +353,67 @@ export const MyDashboardPage: React.FC = () => {
             columns={[
               { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
               { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
-              { title: t.title, dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
+              {
+                title: t.title,
+                dataIndex: 'name',
+                ellipsis: true,
+                sorter: (a, b) => compareText(a.name, b.name),
+                render: (val, row) => <a onClick={() => openTaskDrawer(row.id)}>{val}</a>,
+              },
               { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
               { title: t.consumed, dataIndex: 'consumed', width: 96, sorter: (a, b) => compareNumber(a.consumed, b.consumed) },
               { title: t.left, dataIndex: 'left', width: 96, sorter: (a, b) => compareNumber(a.left, b.left) },
               { title: t.deadline, dataIndex: 'deadline', width: 120, sorter: (a, b) => compareDate(a.deadline, b.deadline) },
               {
                 title: t.actions,
-                width: 90,
+                width: 196,
                 render: (_, row) => (
-                  <Button
-                    type="link"
-                    size="small"
-                    onClick={() => {
-                      if (row.execution) setPendingExecutionNav({ projectId: row.project || 0, executionId: row.execution });
-                      navigate('/tasks');
-                    }}
-                  >
-                    {locale === 'en' ? 'Open' : '查看'}
-                  </Button>
+                  <Space size={2}>
+                    {row.status === 'wait' && (
+                      <Tooltip title={t.start}>
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<PlayCircleOutlined />}
+                          onClick={() => openTaskDrawer(row.id, 'start')}
+                        />
+                      </Tooltip>
+                    )}
+                    {['wait', 'doing', 'pause'].includes(row.status) && (
+                      <Tooltip title={t.finish}>
+                        <Button
+                          size="small"
+                          type="text"
+                          icon={<CheckCircleOutlined />}
+                          onClick={() => openTaskDrawer(row.id, 'finish')}
+                        />
+                      </Tooltip>
+                    )}
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => openTaskDrawer(row.id)}
+                    >
+                      {locale === 'en' ? 'Operate' : '操作'}
+                    </Button>
+                    <Tooltip title={locale === 'en' ? 'Open in Tasks' : '前往任务管理'}>
+                      <Button
+                        size="small"
+                        type="text"
+                        icon={<ExportOutlined />}
+                        onClick={() => {
+                          if (row.execution) {
+                            setPendingExecutionNav({
+                              projectId: row.project || 0,
+                              executionId: row.execution,
+                              taskId: row.id,
+                            });
+                          }
+                          navigate('/tasks');
+                        }}
+                      />
+                    </Tooltip>
+                  </Space>
                 ),
               },
             ]}
@@ -363,6 +474,29 @@ export const MyDashboardPage: React.FC = () => {
           />
         )}
       </Card>
+
+      <TaskDetailDrawer
+        taskId={activeTaskId}
+        initialAction={activeTaskAction}
+        assigneeOptions={assigneeOptions}
+        onClose={() => {
+          setActiveTaskId(null);
+          setActiveTaskAction(undefined);
+        }}
+        onChanged={() => void load()}
+        onOpenInTasks={(task) => {
+          if (task.execution) {
+            setPendingExecutionNav({
+              projectId: task.project || 0,
+              executionId: task.execution,
+              taskId: task.id,
+            });
+          }
+          setActiveTaskId(null);
+          setActiveTaskAction(undefined);
+          navigate('/tasks');
+        }}
+      />
 
       <Modal
         open={todoModalOpen}

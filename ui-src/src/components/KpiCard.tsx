@@ -1,6 +1,7 @@
 import React from 'react';
 import { Card, Flex, Typography } from 'antd';
 import { RightOutlined } from '@ant-design/icons';
+import { AnimatedNumber } from './AnimatedNumber';
 
 interface KpiCardProps {
   label: string;
@@ -41,7 +42,7 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       </Flex>
       <Flex justify="space-between" align="flex-end" gap={8}>
         <div className="tabular-nums" style={{ fontSize: 26, fontWeight: 600, lineHeight: 1.1, color: 'var(--zt-text-primary)' }}>
-          {value}
+          {typeof value === 'number' ? <AnimatedNumber value={value} /> : value}
           {suffix && (
             <span style={{ fontSize: 12, fontWeight: 400, marginLeft: 4, color: 'var(--zt-text-tertiary)' }}>
               {suffix}

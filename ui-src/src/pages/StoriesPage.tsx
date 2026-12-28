@@ -266,7 +266,7 @@ export const StoriesPage: React.FC = () => {
 
       <Drawer
         open={Boolean(detail)}
-        width={620}
+        width="min(920px, 88vw)"
         onClose={() => setDetail(null)}
         title={detail ? `#${detail.id} ${detail.title}` : ''}
         extra={
