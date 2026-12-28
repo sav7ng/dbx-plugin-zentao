@@ -18,13 +18,15 @@ interface McpToolRow {
 const MCP_TOOLS: McpToolRow[] = [
   { toolset: 'my', name: 'my_profile', access: 'read', descZh: '当前登录用户信息及可见范围', descEn: 'Current user profile & scope' },
   { toolset: 'my', name: 'my_dashboard', access: 'read', descZh: '我的地盘统计与列表汇总', descEn: 'My Dashboard summary' },
-  { toolset: 'my', name: 'my_assigned_items', access: 'read', descZh: '指派给我的任务/Bug/需求', descEn: 'Assigned tasks/bugs/stories' },
+  { toolset: 'my', name: 'my_assigned_items', access: 'read', descZh: '指派给我的任务/Bug/需求（支持状态与关键字筛选）', descEn: 'Assigned tasks/bugs/stories with optional status/keyword filters' },
   { toolset: 'my', name: 'my_dynamics', access: 'read', descZh: '按日期分组的个人动态时间线（适合写日报/周报）', descEn: 'Personal activity timeline grouped by date' },
+  { toolset: 'my', name: 'generate_work_report', access: 'read', descZh: '一键生成日报/昨日/周报/上周/月报/上月工作报告（含去重汇总、工时与 RenderedText）', descEn: 'Generate daily/weekly/monthly work report with stats & rendered text' },
   { toolset: 'my', name: 'list_todos', access: 'read', descZh: '查询我的待办列表', descEn: 'List personal todos' },
   { toolset: 'my', name: 'create_todo', access: 'write', descZh: '创建待办事项', descEn: 'Create a todo' },
   { toolset: 'my', name: 'update_todo', access: 'write', descZh: '编辑待办事项', descEn: 'Update a todo' },
   { toolset: 'my', name: 'transition_todo', access: 'write', descZh: '流转待办状态/指派', descEn: 'Transition or assign todo' },
   { toolset: 'my', name: 'delete_todo', access: 'full', descZh: '删除待办（高危）', descEn: 'Delete a todo' },
+  { toolset: 'my', name: 'get_unread_message_count', access: 'read', descZh: '轻量查询未读站内消息数量', descEn: 'Lightweight poll for unread message count' },
   { toolset: 'my', name: 'list_messages', access: 'read', descZh: '查询站内未读/全部消息（按日期分组并解析对象引用）', descEn: 'List unread or all ZenTao messages grouped by date' },
   { toolset: 'my', name: 'mark_messages_read', access: 'write', descZh: '标记单条/全部消息为已读，或标记单条为未读', descEn: 'Mark one/all messages read or one unread' },
   { toolset: 'my', name: 'delete_messages', access: 'full', descZh: '删除单条/已读/全部站内消息（高危）', descEn: 'Delete one, all read, or all messages' },
@@ -122,7 +124,7 @@ export const ConnectionMcpPage: React.FC = () => {
 
       <Card
         bordered
-        title={locale === 'en' ? 'Exposed DBX MCP Tools (38)' : 'DBX MCP 暴露工具清单（共 38 个）'}
+        title={locale === 'en' ? 'Exposed DBX MCP Tools (40)' : 'DBX MCP 暴露工具清单（共 40 个）'}
         extra={<Input.Search allowClear style={{ width: 240 }} placeholder={t.search} onChange={(e) => setKeyword(e.target.value)} />}
       >
         <Alert
@@ -131,8 +133,8 @@ export const ConnectionMcpPage: React.FC = () => {
           style={{ marginBottom: 14 }}
           message={
             locale === 'en'
-              ? 'External AI clients access these tools as dbx_zentao__<tool_name>. Authorize toolsets and access levels in DBX Settings → MCP → Capabilities.'
-              : '外部 AI（Claude Code / Cursor 等）接入 DBX MCP 后将以 dbx_zentao__<工具名> 调用。请在 DBX「设置 → MCP → 能力」中按需放行 read / write / full 权限。'
+              ? 'External AI clients access these tools as dbx_zentao__<tool_name>. Recommended flows: call generate_work_report for daily/weekly/monthly reports, get_unread_message_count + list_messages for notifications, and my_assigned_items + transition_task for closing/finishing tasks.'
+              : '外部 AI（Claude Code / Cursor 等）接入 DBX MCP 后将以 dbx_zentao__<工具名> 调用。常用联动：generate_work_report（日报/周报/月报）、get_unread_message_count + list_messages（消息巡检）、my_assigned_items + transition_task / record_task_workhour（任务推进与工时）。'
           }
         />
         <Table<McpToolRow>

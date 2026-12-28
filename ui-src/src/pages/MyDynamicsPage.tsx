@@ -28,6 +28,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
 import { CopyableId } from '../components/CopyableId';
+import { DynamicWorkReportAction } from '../components/DynamicWorkReportAction';
 import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { useWorkbench } from '../context/WorkbenchContext';
@@ -183,6 +184,7 @@ export const MyDynamicsPage: React.FC = () => {
             ? 'Spacious activity timeline grouped by date from ZenTao (m=my&f=dynamic)'
             : '按日期分组展示禅道个人操作时间线（支持隐藏登录/退出、展开折叠与关联对象跳转）'
         }
+        extra={<DynamicWorkReportAction activePeriod={period} currentData={data} />}
       />
 
       {error && <Alert type="error" showIcon message={error} />}

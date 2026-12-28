@@ -28,6 +28,7 @@ interface ReportItem {
   title: string;
   consumed?: number;
   time?: string;
+  url?: string;
 }
 
 interface CollectedReportData {
@@ -45,7 +46,31 @@ interface FormatOptions {
   includeHours: boolean;
   includeBugs: boolean;
   includeInProgress: boolean;
+  includeLinks: boolean;
   locale: 'zh-CN' | 'en';
+}
+
+function buildZenTaoUrl(baseUrl: string | undefined, objectType: string, id: number, objectLink?: string): string {
+  const base = (baseUrl || '').trim().replace(/\/+$/, '');
+  if (!base || id <= 0) return '';
+  const raw = (objectLink || '').trim();
+  if (raw) {
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (raw.startsWith('/')) {
+      try {
+        return new URL(raw, `${base}/`).toString();
+      } catch {
+        // Fall through to canonical route.
+      }
+    }
+  }
+  const ot = (objectType || '').toLowerCase();
+  if (ot === 'task') return `${base}/index.php?m=task&f=view&taskID=${id}`;
+  if (ot === 'bug') return `${base}/index.php?m=bug&f=view&bugID=${id}`;
+  if (ot === 'story') return `${base}/index.php?m=story&f=view&storyID=${id}`;
+  if (ot === 'todo') return `${base}/index.php?m=todo&f=view&todoID=${id}`;
+  if (ot) return `${base}/index.php?m=${encodeURIComponent(ot)}&f=view&id=${id}`;
+  return '';
 }
 
 function getLocalToday(): string {
@@ -78,13 +103,21 @@ function formatDailyReport(report: CollectedReportData, opts: FormatOptions): st
   }
 
   const renderItem = (item: ReportItem, idx: number): string => {
-    const idPart = opts.includeId && item.id > 0 ? `[#${item.id}] ` : '';
+    const hasLink = opts.includeLinks && Boolean(item.url);
+    const idPart = opts.includeId && item.id > 0
+      ? (isMd && hasLink ? `[#${item.id}](${item.url}) ` : `[#${item.id}] `)
+      : '';
     const hoursStr = opts.includeHours ? formatHours(item.consumed) : '';
     const hoursPart = hoursStr
       ? (isEn ? ` (${hoursStr})` : `（消耗 ${hoursStr}）`)
       : '';
+    const linkTail = hasLink
+      ? (isMd
+        ? (opts.includeId && item.id > 0 ? '' : ` ([${isEn ? 'link' : '链接'}](${item.url}))`)
+        : ` ${item.url}`)
+      : '';
     const prefix = isMd ? '-' : `${idx + 1}.`;
-    return `${prefix} ${idPart}${item.title}${hoursPart}`;
+    return `${prefix} ${idPart}${item.title}${hoursPart}${linkTail}`;
   };
 
   lines.push('');
@@ -133,6 +166,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
   const [includeHours, setIncludeHours] = useState(true);
   const [includeBugs, setIncludeBugs] = useState(true);
   const [includeInProgress, setIncludeInProgress] = useState(false);
+  const [includeLinks, setIncludeLinks] = useState(false);
   const [draftText, setDraftText] = useState('');
 
   const buildReport = useCallback(
@@ -146,10 +180,11 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
         includeHours: overrides?.includeHours ?? includeHours,
         includeBugs: overrides?.includeBugs ?? includeBugs,
         includeInProgress: overrides?.includeInProgress ?? includeInProgress,
+        includeLinks: overrides?.includeLinks ?? includeLinks,
         locale,
       });
     },
-    [format, includeId, includeHours, includeBugs, includeInProgress, locale],
+    [format, includeId, includeHours, includeBugs, includeInProgress, includeLinks, locale],
   );
 
   const collectTodayReport = useCallback(async (): Promise<CollectedReportData> => {
@@ -196,6 +231,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
                   title: (item.objectName || known?.name || `#${item.objectID}`).trim(),
                   consumed: known?.consumed,
                   time: item.time,
+                  url: buildZenTaoUrl(status?.baseUrl, 'task', item.objectID, item.objectLink),
                 });
               }
             }
@@ -210,6 +246,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
                   id: item.objectID,
                   title: (item.objectName || `#${item.objectID}`).trim(),
                   time: item.time,
+                  url: buildZenTaoUrl(status?.baseUrl, 'bug', item.objectID, item.objectLink),
                 });
               }
             }
@@ -231,6 +268,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
             id: task.id,
             title: task.name,
             consumed: task.consumed,
+            url: buildZenTaoUrl(status?.baseUrl, 'task', task.id),
           });
         }
       }
@@ -246,6 +284,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
       id: t.id,
       title: t.name,
       consumed: t.consumed,
+      url: buildZenTaoUrl(status?.baseUrl, 'task', t.id),
     }));
 
     const completedTasks = Array.from(completedMap.values()).sort((a, b) => b.id - a.id);
@@ -259,7 +298,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
       inProgressTasks,
       usedFallback,
     };
-  }, [connectionId, data, status?.profile]);
+  }, [connectionId, data, status?.profile, status?.baseUrl]);
 
   const handleQuickCopy = async () => {
     setLoading(true);
@@ -277,6 +316,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
             includeHours,
             includeBugs,
             includeInProgress: autoIncludeNext,
+            includeLinks,
             locale,
           }),
         );
@@ -340,6 +380,7 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
     if (overrides.includeHours !== undefined) setIncludeHours(overrides.includeHours);
     if (overrides.includeBugs !== undefined) setIncludeBugs(overrides.includeBugs);
     if (overrides.includeInProgress !== undefined) setIncludeInProgress(overrides.includeInProgress);
+    if (overrides.includeLinks !== undefined) setIncludeLinks(overrides.includeLinks);
     if (collected) {
       setDraftText(buildReport(collected, overrides));
     }
@@ -447,6 +488,12 @@ export const DailyReportAction: React.FC<DailyReportActionProps> = ({ data }) =>
               onChange={(e) => applyOptionChange({ includeInProgress: e.target.checked })}
             >
               {isEn ? 'In-progress / Next' : '附带进行中任务'}
+            </Checkbox>
+            <Checkbox
+              checked={includeLinks}
+              onChange={(e) => applyOptionChange({ includeLinks: e.target.checked })}
+            >
+              {isEn ? 'Include ZenTao links' : '附加禅道链接'}
             </Checkbox>
           </div>
 

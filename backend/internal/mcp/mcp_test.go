@@ -63,8 +63,8 @@ func TestManifestMCPParityAndSchema(t *testing.T) {
 	}
 
 	tools := Tools()
-	if len(tools) != 38 {
-		t.Fatalf("expected 38 MCP tools, got %d", len(tools))
+	if len(tools) != 40 {
+		t.Fatalf("expected 40 MCP tools, got %d", len(tools))
 	}
 	if len(mcpToolsManifest) != len(tools) {
 		t.Fatalf("manifest tools count (%d) != Go Tools() count (%d)", len(mcpToolsManifest), len(tools))
@@ -189,5 +189,98 @@ func TestMCPCallWorkhourAndBugConfirm(t *testing.T) {
 
 	if !sawRecordWorkhour || !sawBugConfirm {
 		t.Fatalf("expected recordWorkhour=%v confirm=%v", sawRecordWorkhour, sawBugConfirm)
+	}
+}
+
+func TestMCPWorkReportAndUnreadCount(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.php/v1/tokens":
+			_, _ = w.Write([]byte(`{"token":"tok"}`))
+		case "/api.php/v1/user":
+			_, _ = w.Write([]byte(`{"profile":{"id":1,"account":"dev","realname":"Dev"}}`))
+		case "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "message" && f == "ajaxGetMessage" {
+				_, _ = w.Write([]byte(`{"newCount":7,"showCount":1}`))
+				return
+			}
+			if m == "my" && f == "dynamic" {
+				inner, _ := json.Marshal(map[string]any{
+					"type":     "thisWeek",
+					"recTotal": 2,
+					"users":    map[string]string{"dev": "Dev"},
+					"dateGroups": map[string]any{
+						"2026-12-28": []map[string]any{
+							{"id": 10, "objectType": "task", "objectID": 101, "actor": "dev", "action": "finished", "actionLabel": "完成了", "objectLabel": "任务", "objectName": "Build report tool", "time": "17:00", "originalDate": "2026-12-28 17:00:00"},
+							{"id": 9, "objectType": "user", "objectID": 1, "actor": "dev", "action": "login", "actionLabel": "登录系统", "time": "09:00", "originalDate": "2026-12-28 09:00:00"},
+						},
+					},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "my" && f == "work" {
+				inner, _ := json.Marshal(map[string]any{
+					"tasks": []map[string]any{
+						{"id": 101, "name": "Build report tool", "status": "done", "consumed": 3.5},
+						{"id": 102, "name": "Polish MCP docs", "status": "doing", "consumed": 1},
+					},
+					"todoCount": map[string]int{"task": 2},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	client, err := zentao.NewClient(zentao.EndpointConfig{
+		BaseURL:  srv.URL,
+		Username: "dev",
+		Password: "pw",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(client)
+	ctx := context.Background()
+
+	unreadRes := Call(ctx, svc, "get_unread_message_count", nil)
+	if isErr, _ := unreadRes["isError"].(bool); isErr {
+		t.Fatalf("get_unread_message_count failed: %+v", unreadRes)
+	}
+	unreadText := unreadRes["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(unreadText, `"unreadCount": 7`) {
+		t.Fatalf("unexpected unread count output: %s", unreadText)
+	}
+
+	reportRes := Call(ctx, svc, "generate_work_report", map[string]any{
+		"period":            "thisWeek",
+		"format":            "markdown",
+		"includeInProgress": true,
+		"includeLinks":      true,
+	})
+	if isErr, _ := reportRes["isError"].(bool); isErr {
+		t.Fatalf("generate_work_report failed: %+v", reportRes)
+	}
+	reportText := reportRes["content"].([]any)[0].(map[string]any)["text"].(string)
+	var parsed zentao.WorkReportResult
+	if err := json.Unmarshal([]byte(reportText), &parsed); err != nil {
+		t.Fatalf("unmarshal work report result: %v\n%s", err, reportText)
+	}
+	if !strings.Contains(parsed.RenderedText, "Build report tool") ||
+		!strings.Contains(parsed.RenderedText, "Polish MCP docs") ||
+		parsed.Stats.TotalConsumedHours != 3.5 ||
+		!strings.Contains(parsed.RenderedText, "/index.php?m=task&f=view&taskID=101") ||
+		strings.Contains(parsed.RenderedText, "登录系统") {
+		t.Fatalf("unexpected work report output: %s", reportText)
 	}
 }

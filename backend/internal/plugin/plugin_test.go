@@ -461,3 +461,220 @@ func TestMessagesListMarkReadAndDelete(t *testing.T) {
 			sawUnreadCount, sawDropmenu, sawReadOne, sawReadAll, sawMarkUnread, sawDelAllRead, sawDelOne)
 	}
 }
+
+func TestTaskCloseAndFinishTransitions(t *testing.T) {
+	var (
+		sawCloseOnlyBody bool
+		sawCloseReferer  bool
+		sawCloseComment  bool
+		sawFinishFields  bool
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"tok-task"}`))
+			return
+		case "/api.php/v1/user":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"profile":{"id":14,"account":"dev1","realname":"Dev One","role":{"code":"dev","name":"研发"}}}`))
+			return
+		case "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "task" && f == "close" {
+				taskID := r.URL.Query().Get("taskID")
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("parse close form: %v", err)
+				}
+				if taskID == "1" {
+					sawCloseOnlyBody = r.URL.Query().Get("onlybody") == "yes"
+					sawCloseReferer = strings.Contains(r.Header.Get("Referer"), "/index.php")
+					_, sawCloseComment = r.PostForm["comment"]
+					_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+					return
+				}
+				if taskID == "2" {
+					// Simulate ZenTao returning the GET view JSON when status/permission rejects close.
+					inner, _ := json.Marshal(map[string]any{"task": map[string]any{"id": 2, "status": "doing"}})
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+					return
+				}
+				if taskID == "3" {
+					// Simulate ZenTao JS alert permission failure.
+					_, _ = w.Write([]byte(`<script>alert('没有关闭权限');</script>`))
+					return
+				}
+			}
+			if m == "task" && f == "finish" {
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("parse finish form: %v", err)
+				}
+				_, hasCur := r.PostForm["currentConsumed"]
+				_, hasComment := r.PostForm["comment"]
+				sawFinishFields = hasCur &&
+					hasComment &&
+					r.PostForm.Get("left") == "0" &&
+					r.PostForm.Get("realStarted") != "" &&
+					r.PostForm.Get("finishedDate") != ""
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	params := map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-task",
+			"name":            "Task ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}
+	if _, err := h.Dispatch("connection/connect", params, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	// 1. Valid close with empty comment must send comment=, onlybody=yes, and Referer.
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{"connectionId": "conn-task", "id": 1, "action": "close"}, func(string, any) {}); err != nil {
+		t.Fatalf("task close #1 failed: %v", err)
+	}
+	if !sawCloseOnlyBody || !sawCloseReferer || !sawCloseComment {
+		t.Fatalf("expected onlybody=%v referer=%v commentKey=%v", sawCloseOnlyBody, sawCloseReferer, sawCloseComment)
+	}
+
+	// 2. Unmutated view JSON must report an explicit error instead of false success.
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{"connectionId": "conn-task", "id": 2, "action": "close"}, func(string, any) {}); err == nil || !strings.Contains(err.Error(), "doing") {
+		t.Fatalf("expected explicit status error for task close #2, got: %v", err)
+	}
+
+	// 3. JS alert HTML must surface the ZenTao message.
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{"connectionId": "conn-task", "id": 3, "action": "close"}, func(string, any) {}); err == nil || !strings.Contains(err.Error(), "没有关闭权限") {
+		t.Fatalf("expected alert error for task close #3, got: %v", err)
+	}
+
+	// 4. Finish must populate required ZenTao 20.4 fields.
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{"connectionId": "conn-task", "id": 4, "action": "finish", "consumed": 1.5}, func(string, any) {}); err != nil {
+		t.Fatalf("task finish #4 failed: %v", err)
+	}
+	if !sawFinishFields {
+		t.Fatalf("expected finish form to include currentConsumed, realStarted, finishedDate, left=0, comment")
+	}
+}
+
+func TestGenerateWorkReportAndAssignedFilter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.php/v1/tokens":
+			_, _ = w.Write([]byte(`{"token":"tok-wr"}`))
+			return
+		case "/api.php/v1/user":
+			_, _ = w.Write([]byte(`{"profile":{"id":14,"account":"dev1","realname":"Dev One","role":{"code":"dev","name":"研发"}}}`))
+			return
+		case "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "my" && f == "dynamic" {
+				inner, _ := json.Marshal(map[string]any{
+					"type":     "thisMonth",
+					"recTotal": 3,
+					"users":    map[string]string{"dev1": "Dev One"},
+					"dateGroups": map[string]any{
+						"2026-12-28": []map[string]any{
+							{"id": 22, "objectType": "task", "objectID": 301, "actor": "dev1", "action": "finished", "actionLabel": "完成了", "objectLabel": "任务", "objectName": "Ship v0.1.1", "time": "16:00", "originalDate": "2026-12-28 16:00:00"},
+							{"id": 21, "objectType": "task", "objectID": 301, "actor": "dev1", "action": "started", "actionLabel": "开始了", "objectLabel": "任务", "objectName": "Ship v0.1.1", "time": "10:00", "originalDate": "2026-12-28 10:00:00"},
+							{"id": 20, "objectType": "bug", "objectID": 88, "actor": "dev1", "action": "resolved", "actionLabel": "解决了", "objectLabel": "Bug", "objectName": "Fix close error", "time": "15:00", "originalDate": "2026-12-28 15:00:00"},
+						},
+					},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "my" && f == "work" {
+				inner, _ := json.Marshal(map[string]any{
+					"tasks": []map[string]any{
+						{"id": 301, "name": "Ship v0.1.1", "status": "done", "consumed": 4},
+						{"id": 302, "name": "Write docs", "status": "doing", "consumed": 1},
+					},
+					"todoCount": map[string]int{"task": 2},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	params := map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-wr",
+			"name":            "WR ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}
+	if _, err := h.Dispatch("connection/connect", params, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	// Task #301 had both started and finished events: grouped report must promote it to completedTasks only.
+	wrRes, err := h.Dispatch("zentao/my/workReport", map[string]any{
+		"connectionId": "conn-wr",
+		"period":       "thisMonth",
+		"format":       "plain",
+	}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("workReport failed: %v", err)
+	}
+	wrRaw, _ := json.Marshal(wrRes)
+	wrStr := string(wrRaw)
+	if !strings.Contains(wrStr, `"completedTasks":1`) ||
+		!strings.Contains(wrStr, `"resolvedBugs":1`) ||
+		!strings.Contains(wrStr, `"activeTasks":0`) ||
+		!strings.Contains(wrStr, `"totalConsumedHours":4`) {
+		t.Fatalf("unexpected workReport stats/body: %s", wrStr)
+	}
+
+	// Filtered my/work must return only matching status/keyword.
+	workRes, err := h.Dispatch("zentao/my/work", map[string]any{
+		"connectionId": "conn-wr",
+		"kind":         "task",
+		"status":       "doing",
+		"keyword":      "docs",
+	}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("filtered my/work failed: %v", err)
+	}
+	workRaw, _ := json.Marshal(workRes)
+	if !strings.Contains(string(workRaw), "Write docs") || strings.Contains(string(workRaw), "Ship v0.1.1") {
+		t.Fatalf("unexpected filtered my/work result: %s", workRaw)
+	}
+}

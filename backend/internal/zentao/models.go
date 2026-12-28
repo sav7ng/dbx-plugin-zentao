@@ -604,3 +604,48 @@ type MessageUnreadCount struct {
 	UnreadCount int `json:"unreadCount"`
 	ShowCount   int `json:"showCount"`
 }
+
+type WorkReportEntry struct {
+	ObjectType  string  `json:"objectType"`
+	ObjectID    int     `json:"objectID"`
+	ObjectLabel string  `json:"objectLabel,omitempty"`
+	Title       string  `json:"title"`
+	ActionLabel string  `json:"actionLabel,omitempty"`
+	Date        string  `json:"date,omitempty"`
+	Time        string  `json:"time,omitempty"`
+	Consumed    float64 `json:"consumed,omitempty"`
+	Comment     string  `json:"comment,omitempty"`
+	URL         string  `json:"url,omitempty"`
+}
+
+type WorkReportDailyGroup struct {
+	Date  string            `json:"date"`
+	Items []WorkReportEntry `json:"items"`
+}
+
+type WorkReportStats struct {
+	CompletedTasks     int     `json:"completedTasks"`
+	ResolvedBugs       int     `json:"resolvedBugs"`
+	ActiveTasks        int     `json:"activeTasks"`
+	Stories            int     `json:"stories"`
+	Others             int     `json:"others"`
+	TotalConsumedHours float64 `json:"totalConsumedHours"`
+}
+
+type WorkReportResult struct {
+	Period         string                 `json:"period"`
+	PeriodTitle    string                 `json:"periodTitle"`
+	GeneratedDate  string                 `json:"generatedDate"`
+	Author         string                 `json:"author,omitempty"`
+	RawCount       int                    `json:"rawCount"`
+	RecTotal       int                    `json:"recTotal"`
+	Stats          WorkReportStats        `json:"stats"`
+	CompletedTasks []WorkReportEntry      `json:"completedTasks"`
+	ResolvedBugs   []WorkReportEntry      `json:"resolvedBugs"`
+	ActiveTasks    []WorkReportEntry      `json:"activeTasks"`
+	Stories        []WorkReportEntry      `json:"stories"`
+	Others         []WorkReportEntry      `json:"others"`
+	InProgressPlan []WorkReportEntry      `json:"inProgressPlan"`
+	DailyGroups    []WorkReportDailyGroup `json:"dailyGroups"`
+	RenderedText   string                 `json:"renderedText"`
+}

@@ -104,7 +104,19 @@ func (h *Handler) Dispatch(method string, params map[string]any, notify func(str
 		}
 		return svc.MyDynamics(ctx, f)
 	case "zentao/my/work":
-		return svc.MyAssignedItems(ctx, strVal(params["kind"], "task"), intVal(params["limit"]))
+		return svc.MyAssignedItemsFiltered(
+			ctx,
+			strVal(params["kind"], "task"),
+			strVal(params["status"], ""),
+			strVal(params["keyword"], ""),
+			intVal(params["limit"]),
+		)
+	case "zentao/my/workReport":
+		var f service.WorkReportFilter
+		if e := decodeMap(params, &f); e != nil {
+			return nil, e
+		}
+		return svc.GenerateWorkReport(ctx, f)
 	case "zentao/messages/unreadCount":
 		return svc.UnreadMessageCount(ctx)
 	case "zentao/messages/list":

@@ -499,15 +499,14 @@ func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (m
 	}
 	params := []zentao.QueryParam{{Key: "taskID", Value: intStr(in.ID)}}
 	form := url.Values{}
-	if in.Comment != "" {
-		form.Set("comment", in.Comment)
-	}
-	nowDate := time.Now().Format("2006-01-02")
+	// Always include at least one key so ZenTao's PHP if(!empty($_POST)) branch triggers.
+	form.Set("comment", in.Comment)
+	nowDateTime := time.Now().Format("2006-01-02 15:04:05")
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 
 	switch action {
 	case "start":
-		form.Set("realStarted", nonEmptyStr(in.RealStarted, nowDate))
+		form.Set("realStarted", nonEmptyStr(in.RealStarted, nowDateTime))
 		form.Set("consumed", floatStr(in.Consumed))
 		form.Set("left", floatStr(in.Left))
 		if _, err := s.client.PagePost(ctx, "task", "start", params, form); err != nil {
@@ -524,12 +523,11 @@ func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (m
 			return nil, err
 		}
 	case "finish":
-		if in.Consumed > 0 {
-			form.Set("currentConsumed", floatStr(in.Consumed))
-			form.Set("consumed", floatStr(in.Consumed))
-		}
+		form.Set("currentConsumed", floatStr(in.Consumed))
+		form.Set("consumed", floatStr(in.Consumed))
 		form.Set("left", "0")
-		form.Set("finishedDate", nonEmptyStr(in.FinishedDate, nowDate))
+		form.Set("realStarted", nonEmptyStr(in.RealStarted, nowDateTime))
+		form.Set("finishedDate", nonEmptyStr(in.FinishedDate, nowDateTime))
 		if in.AssignedTo != "" {
 			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
 		}
@@ -537,8 +535,23 @@ func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (m
 			return nil, err
 		}
 	case "close":
-		if _, err := s.client.PagePost(ctx, "task", "close", params, form); err != nil {
+		resp, err := s.client.PagePost(ctx, "task", "close", params, form)
+		if err != nil {
 			return nil, err
+		}
+		var viewCheck struct {
+			Task struct {
+				Status zentao.FlexString `json:"status"`
+			} `json:"task"`
+		}
+		if json.Unmarshal(resp, &viewCheck) == nil {
+			st := strings.TrimSpace(string(viewCheck.Task.Status))
+			if st != "" && !strings.EqualFold(st, "closed") {
+				return nil, zentao.NewError(
+					zentao.ErrUpstream,
+					fmt.Sprintf("关闭任务失败：当前任务状态为「%s」，禅道仅允许关闭「已完成」或「已取消」状态的任务，或当前账号无关闭权限", st),
+				)
+			}
 		}
 	case "activate":
 		if in.AssignedTo != "" {

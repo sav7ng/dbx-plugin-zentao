@@ -324,9 +324,8 @@ func (s *Service) TransitionBug(ctx context.Context, in BugTransitionInput) (map
 	}
 	params := []zentao.QueryParam{{Key: "bugID", Value: intStr(in.ID)}}
 	form := url.Values{}
-	if in.Comment != "" {
-		form.Set("comment", in.Comment)
-	}
+	// Always include at least one key so ZenTao's PHP if(!empty($_POST)) branch triggers.
+	form.Set("comment", in.Comment)
 	action := strings.ToLower(strings.TrimSpace(in.Action))
 
 	switch action {

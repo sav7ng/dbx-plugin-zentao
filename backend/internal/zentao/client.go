@@ -9,11 +9,14 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 )
 
 const maxResponseBytes = 8 * 1024 * 1024
+
+var reJSAlert = regexp.MustCompile(`(?is)\balert\s*\(\s*['"]([^'"]+)['"]\s*\)`)
 
 // Client encapsulates ZenTao's dual API surface:
 //  1. RESTful API v1 (/api.php/v1/*) authenticated via Token header.
@@ -223,6 +226,9 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 	ordered = append(ordered, QueryParam{Key: "m", Value: module}, QueryParam{Key: "f", Value: fn})
 	ordered = append(ordered, params...)
 	ordered = append(ordered, QueryParam{Key: "t", Value: "json"})
+	if method == http.MethodPost {
+		ordered = append(ordered, QueryParam{Key: "onlybody", Value: "yes"})
+	}
 
 	c.pageMu.Lock()
 	sessName := c.pageSessionName
@@ -247,6 +253,7 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Referer", c.cfg.BaseURL+"/index.php")
 	}
 	if strings.TrimSpace(c.cfg.SessionCookie) != "" {
 		req.Header.Set("Cookie", strings.TrimSpace(c.cfg.SessionCookie))
@@ -284,6 +291,22 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 		}
 	}
 
+	// If a POST redirected away from the action to a non-login HTML view page (e.g. f=view),
+	// treat it as success unless the HTML contains an alert() or permission error.
+	if method == http.MethodPost && resp.Request != nil && resp.Request.URL != nil {
+		destFn := resp.Request.URL.Query().Get("f")
+		trimmedBody := bytes.TrimSpace(body)
+		if destFn != "" && !strings.EqualFold(destFn, fn) && bytes.HasPrefix(trimmedBody, []byte("<")) {
+			lower := strings.ToLower(string(trimmedBody))
+			if !reJSAlert.Match(trimmedBody) &&
+				!strings.Contains(string(trimmedBody), "无权") &&
+				!strings.Contains(lower, "no priv") &&
+				!strings.Contains(lower, "access denied") {
+				return json.RawMessage("{}"), nil
+			}
+		}
+	}
+
 	return decodePageEnvelope(body, c.cfg.Secrets())
 }
 
@@ -297,6 +320,22 @@ func decodePageEnvelope(body []byte, secrets []string) (json.RawMessage, *APIErr
 	}
 	if looksLikeLoginHTML(trimmed) {
 		return nil, NewError(ErrAuth, "禅道页面会话已过期，返回登录页")
+	}
+
+	// Handle non-login HTML responses returned by ZenTao mutation/action handlers:
+	// JS alert errors, permission denials, or parent/location redirect success scripts.
+	if trimmed[0] == '<' {
+		text := string(trimmed)
+		lower := strings.ToLower(text)
+		if m := reJSAlert.FindStringSubmatch(text); len(m) > 1 {
+			return nil, NewErrorWithDetail(ErrUpstream, "禅道操作失败", Redact(strings.TrimSpace(m[1]), secrets...))
+		}
+		if strings.Contains(text, "无权") || strings.Contains(lower, "no priv") || strings.Contains(lower, "access denied") {
+			return nil, NewError(ErrUpstream, "当前账号没有执行该操作的禅道权限")
+		}
+		if strings.Contains(lower, "parent.location") || strings.Contains(lower, "location.href") || strings.Contains(lower, "location.reload") {
+			return json.RawMessage("{}"), nil
+		}
 	}
 
 	// Some ZenTao ajax* handlers return plain text or scalar JSON ("success", "fail", 1, 0)

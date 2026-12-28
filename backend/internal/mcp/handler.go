@@ -98,12 +98,31 @@ func dispatchTool(ctx context.Context, svc *service.Service, tool string, args m
 	case "my_dashboard":
 		return svc.MyDashboard(ctx)
 	case "my_assigned_items":
-		return svc.MyAssignedItems(ctx, argStr(args, "kind"), argInt(args, "limit"))
+		return svc.MyAssignedItemsFiltered(
+			ctx,
+			argStr(args, "kind"),
+			argStr(args, "status"),
+			argStr(args, "keyword"),
+			argInt(args, "limit"),
+		)
 	case "my_dynamics":
 		return svc.MyDynamics(ctx, service.DynamicFilter{
 			Type:      argStr(args, "type"),
 			HideLogin: argBool(args, "hideLogin"),
 			Keyword:   argStr(args, "keyword"),
+		})
+	case "generate_work_report":
+		return svc.GenerateWorkReport(ctx, service.WorkReportFilter{
+			Period:            argStr(args, "period"),
+			Mode:              argStr(args, "mode"),
+			Format:            argStr(args, "format"),
+			Locale:            argStr(args, "locale"),
+			IncludeID:         argBoolPtr(args, "includeId"),
+			IncludeHours:      argBoolPtr(args, "includeHours"),
+			IncludeStats:      argBoolPtr(args, "includeStats"),
+			IncludeInProgress: argBoolPtr(args, "includeInProgress"),
+			IncludeComments:   argBoolPtr(args, "includeComments"),
+			IncludeLinks:      argBoolPtr(args, "includeLinks"),
 		})
 	case "list_todos":
 		items, waitCount, doingCount, err := svc.ListTodos(ctx, service.TodoFilter{
@@ -154,6 +173,8 @@ func dispatchTool(ctx context.Context, svc *service.Service, tool string, args m
 		})
 	case "delete_todo":
 		return svc.DeleteTodo(ctx, argInt(args, "id"))
+	case "get_unread_message_count":
+		return svc.UnreadMessageCount(ctx)
 	case "list_messages":
 		return svc.ListMessages(ctx, service.MessageFilter{
 			Tab:        argStr(args, "tab"),
@@ -466,6 +487,28 @@ func argBool(m map[string]any, k string) bool {
 	default:
 		return false
 	}
+}
+
+func argBoolPtr(m map[string]any, k string) *bool {
+	if m == nil {
+		return nil
+	}
+	raw, ok := m[k]
+	if !ok || raw == nil {
+		return nil
+	}
+	var b bool
+	switch v := raw.(type) {
+	case bool:
+		b = v
+	case string:
+		b = strings.EqualFold(v, "true") || v == "1"
+	case float64:
+		b = v != 0
+	default:
+		return nil
+	}
+	return &b
 }
 
 func argStrSlice(m map[string]any, k string) []string {

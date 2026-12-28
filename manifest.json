@@ -164,22 +164,28 @@
             "order": 10
           },
           {
-            "id": "sprint-risks",
-            "label": "Review sprint blocker risks",
-            "prompt": "List active ZenTao projects and executions, inspect key tasks, and highlight blocked, overdue, or overloaded items.",
+            "id": "sprint-and-bugs",
+            "label": "Review sprint risks and high-severity bugs",
+            "prompt": "List active ZenTao projects/executions and products, inspect key tasks and active severity 1-2 bugs, then highlight blockers, overdue items, and triage order.",
             "order": 20
           },
           {
-            "id": "critical-bugs",
-            "label": "Triage high-severity bugs",
-            "prompt": "List products and inspect active severity 1-2 bugs, then group them by assignee and suggest triage order.",
+            "id": "daily-standup",
+            "label": "Generate today's daily report",
+            "prompt": "Call generate_work_report with period='today', mode='grouped', format='markdown', includeInProgress=true, then polish the renderedText into a concise daily standup update.",
             "order": 30
           },
           {
-            "id": "daily-standup",
-            "label": "Draft daily standup notes",
-            "prompt": "Based on my ZenTao todos, tasks, and bugs, draft a concise daily standup update: done/in-progress, next actions, and blockers.",
+            "id": "weekly-monthly-report",
+            "label": "Draft weekly or monthly work report",
+            "prompt": "Call generate_work_report with period='thisWeek' (or ask whether I want lastWeek/thisMonth/lastMonth), mode='grouped', format='markdown', includeHours=true, and summarize key milestones and total consumed hours.",
             "order": 40
+          },
+          {
+            "id": "triage-messages",
+            "label": "Check unread ZenTao notifications",
+            "prompt": "Check get_unread_message_count and list_messages (tab='unread'), group key updates by story/task/bug, and highlight items needing my action today.",
+            "order": 50
           }
         ]
       }
@@ -193,8 +199,8 @@
       "toolsets": [
         {
           "id": "my",
-          "title": "My Dashboard, Dynamics & Messages",
-          "description": "Current user profile, dashboard counts, assigned items, activity dynamics, todos, and notification messages."
+          "title": "My Dashboard, Reports & Messages",
+          "description": "Current user profile, dashboard counts, assigned items, activity dynamics, daily/weekly/monthly work reports, todos, and notification messages."
         },
         {
           "id": "products",
@@ -227,11 +233,13 @@
         "my_dashboard": { "toolset": "my", "access": "read" },
         "my_assigned_items": { "toolset": "my", "access": "read" },
         "my_dynamics": { "toolset": "my", "access": "read" },
+        "generate_work_report": { "toolset": "my", "access": "read" },
         "list_todos": { "toolset": "my", "access": "read" },
         "create_todo": { "toolset": "my", "access": "write" },
         "update_todo": { "toolset": "my", "access": "write" },
         "transition_todo": { "toolset": "my", "access": "write" },
         "delete_todo": { "toolset": "my", "access": "full" },
+        "get_unread_message_count": { "toolset": "my", "access": "read" },
         "list_messages": { "toolset": "my", "access": "read" },
         "mark_messages_read": { "toolset": "my", "access": "write" },
         "delete_messages": { "toolset": "my", "access": "full" },

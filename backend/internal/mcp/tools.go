@@ -60,11 +60,11 @@ func strArrProp(desc string) map[string]any {
 	}
 }
 
-// Tools returns all 38 ZenTao MCP tools across 6 toolsets (my, products,
+// Tools returns all 40 ZenTao MCP tools across 6 toolsets (my, products,
 // projects, tasks, bugs, users). Keep strictly in sync with manifest.json.
 func Tools() []ToolSpec {
 	return []ToolSpec{
-		// --- my (12) ---
+		// --- my (14) ---
 		{
 			Name:        "my_profile",
 			Description: "Get the current authenticated ZenTao user profile and visible product/project/execution scope.",
@@ -79,10 +79,12 @@ func Tools() []ToolSpec {
 		},
 		{
 			Name:        "my_assigned_items",
-			Description: "List tasks, bugs, or stories assigned to the current ZenTao user.",
+			Description: "List tasks, bugs, or stories assigned to the current ZenTao user, with optional status and keyword filters.",
 			InputSchema: objSchema(map[string]any{
-				"kind":  enumProp("Item type assigned to me.", "task", "bug", "story"),
-				"limit": intProp("Maximum number of items to return (default 50, max 200)."),
+				"kind":    enumProp("Item type assigned to me.", "task", "bug", "story"),
+				"status":  strProp("Optional status filter (e.g. wait, doing, done, closed, active, resolved)."),
+				"keyword": strProp("Optional search keyword matching ID, title, or description."),
+				"limit":   intProp("Maximum number of items to return (default 50, max 200)."),
 			}, "kind"),
 			Annotations: readAnno(),
 		},
@@ -93,6 +95,23 @@ func Tools() []ToolSpec {
 				"type":      enumProp("Time window filter.", "all", "today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth"),
 				"hideLogin": boolProp("When true, exclude login/logout events."),
 				"keyword":   strProp("Optional search keyword matching actor, action, object name, comment, or ID."),
+			}),
+			Annotations: readAnno(),
+		},
+		{
+			Name:        "generate_work_report",
+			Description: "Generate a structured and ready-to-paste ZenTao work report (daily, yesterday, weekly, last week, monthly, or last month) with deduplicated categories, consumed hours, stats, and optional in-progress next steps.",
+			InputSchema: objSchema(map[string]any{
+				"period":            enumProp("Report time window (default today).", "today", "yesterday", "thisWeek", "lastWeek", "thisMonth", "lastMonth"),
+				"mode":              enumProp("Aggregation mode: grouped summary (default) or chronological daily breakdown.", "grouped", "daily"),
+				"format":            enumProp("Rendered text format: markdown (default) or plain text.", "markdown", "plain"),
+				"includeId":         boolProp("Include ZenTao object IDs like [#123] (default true)."),
+				"includeHours":      boolProp("Include consumed hours when available (default true)."),
+				"includeStats":      boolProp("Include summary statistics line (default true)."),
+				"includeInProgress": boolProp("Include current doing/wait tasks as next-step plan (default false)."),
+				"includeComments":   boolProp("Include compact action comments (default false)."),
+				"includeLinks":      boolProp("Attach each item's original ZenTao URL (default false)."),
+				"locale":            enumProp("Output language (default zh-CN).", "zh-CN", "en"),
 			}),
 			Annotations: readAnno(),
 		},
@@ -153,6 +172,12 @@ func Tools() []ToolSpec {
 				"id": intProp("Todo ID to delete."),
 			}, "id"),
 			Annotations: deleteAnno(),
+		},
+		{
+			Name:        "get_unread_message_count",
+			Description: "Lightweight poll returning only the current ZenTao unread notification message count (ajaxGetMessage).",
+			InputSchema: objSchema(nil),
+			Annotations: readAnno(),
 		},
 		{
 			Name:        "list_messages",
@@ -364,7 +389,7 @@ func Tools() []ToolSpec {
 		},
 		{
 			Name:        "transition_task",
-			Description: "Transition a ZenTao task: start, pause, restart, finish, close, activate, cancel, assign, or comment.",
+			Description: "Transition a ZenTao task: start, pause, restart, finish, close, activate, cancel, assign, or comment. In ZenTao 20.4, close is only allowed when status is done or cancel; finish accepts consumed, realStarted, and finishedDate.",
 			InputSchema: objSchema(map[string]any{
 				"id":           intProp("Task ID (required)."),
 				"executionId":  intProp("Execution ID (helpful when action=assign)."),

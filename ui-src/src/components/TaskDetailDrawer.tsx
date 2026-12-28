@@ -216,9 +216,11 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const submitLabel = watchedAction === 'finish'
     ? (isEn ? 'Confirm Finish' : '确认完成任务')
-    : watchedAction === 'start'
-      ? (isEn ? 'Start Task' : '开始任务')
-      : t.submit;
+    : watchedAction === 'close'
+      ? (isEn ? 'Confirm Close' : '确认关闭任务')
+      : watchedAction === 'start'
+        ? (isEn ? 'Start Task' : '开始任务')
+        : t.submit;
 
   const quickButtons: Array<{ key: string; label: string; icon?: React.ReactNode }> = [
     ...(detail?.status === 'wait'
@@ -337,13 +339,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     <Form.Item name="action" label={t.actions}>
                       <Select
                         options={[
-                          { value: 'start', label: t.start },
-                          { value: 'pause', label: t.pause },
-                          { value: 'restart', label: t.restart },
-                          { value: 'finish', label: t.finish },
-                          { value: 'close', label: t.close },
-                          { value: 'activate', label: t.activate },
-                          { value: 'cancel', label: t.cancel },
+                          { value: 'start', label: t.start, disabled: detail.status !== 'wait' },
+                          { value: 'pause', label: t.pause, disabled: detail.status !== 'doing' },
+                          { value: 'restart', label: t.restart, disabled: detail.status !== 'pause' },
+                          { value: 'finish', label: t.finish, disabled: !['wait', 'doing', 'pause'].includes(detail.status) },
+                          {
+                            value: 'close',
+                            label: ['done', 'cancel'].includes(detail.status)
+                              ? t.close
+                              : (isEn ? 'Close (finish/cancel first)' : '关闭（需先完成/取消）'),
+                            disabled: !['done', 'cancel'].includes(detail.status),
+                          },
+                          { value: 'activate', label: t.activate, disabled: !['done', 'closed', 'cancel'].includes(detail.status) },
+                          { value: 'cancel', label: t.cancel, disabled: ['done', 'closed', 'cancel'].includes(detail.status) },
                           { value: 'assign', label: t.assign },
                           { value: 'comment', label: t.comment },
                         ]}

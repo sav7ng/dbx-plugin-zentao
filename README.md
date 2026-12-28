@@ -11,7 +11,7 @@
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/sav7ng/dbx-plugin-zentao/ci.yml?branch=main&style=flat-square" /></a>
 <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/sav7ng/dbx-plugin-zentao.svg?style=flat-square" /></a>
 <img alt="ZenTao 20.4+" src="https://img.shields.io/badge/ZenTao-20.4%2B-1677ff?style=flat-square" />
-<img alt="MCP 38 Tools" src="https://img.shields.io/badge/MCP-38%20Tools-0ea5e9?style=flat-square" />
+<img alt="MCP 40 Tools" src="https://img.shields.io/badge/MCP-40%20Tools-0ea5e9?style=flat-square" />
 <br />
 <a href="https://dbxio.com">DBX 官网</a> ·
 <a href="https://github.com/t8y2/dbx-store">DBX 插件商店</a> ·
@@ -58,7 +58,7 @@
 
 在 DBX **设置 → MCP → 能力** 中找到 `ZenTao` 插件，按需勾选工具组并授权 `read` / `write` / `full` 权限后，外部 AI 客户端即可通过 DBX MCP 直接调用 `dbx_zentao__*` 工具：
 
-- 查询概览：`dbx_zentao__my_dashboard`、`dbx_zentao__my_assigned_items`、`dbx_zentao__list_todos`、`dbx_zentao__list_messages`
+- 查询与报告：`dbx_zentao__my_dashboard`、`dbx_zentao__my_assigned_items`、`dbx_zentao__generate_work_report`、`dbx_zentao__get_unread_message_count`、`dbx_zentao__list_messages`
 - 研发查询：`dbx_zentao__list_products`、`dbx_zentao__list_stories`、`dbx_zentao__list_tasks`、`dbx_zentao__list_bugs`
 - 流转与工时：`dbx_zentao__transition_task`、`dbx_zentao__record_task_workhour`、`dbx_zentao__transition_bug`
 
@@ -71,15 +71,15 @@
 - [x] **高效列表体验**：所有主流程列表默认按当前登录账号筛选，全部数据表支持点击表头列排序，并保留一键清空与姓名/账号模糊搜索
 - [x] **安全与主题适配**：默认处于只读保护模式（顶部开关解锁编辑），自适应 DBX 浅色/深色主题与 `zh-CN` / `en` 双语，左下角显示版本号与开源仓库入口
 
-**MCP 能力（6 Toolsets · 38 Tools）**：严格按最小权限分级，凭据永不经过模型
+**MCP 能力（6 Toolsets · 40 Tools）**：严格按最小权限分级，凭据永不经过模型
 
-- [x] **只读（`read` · 19 个）**：标记 `readOnlyHint: true`，涵盖个人、动态、消息、产品、项目、执行、任务、Bug、用户与版本查询
+- [x] **只读（`read` · 21 个）**：标记 `readOnlyHint: true`，涵盖个人、动态、日报/周报/月报生成、消息计数与列表、产品、项目、执行、任务、Bug、用户与版本查询
 - [x] **读写流转（`write` · 14 个）**：支持创建、编辑、指派、状态流转、消息已读/未读标记、备注与任务工时登记
 - [x] **高危删除（`full` · 5 个）**：标记 `destructiveHint: true`，默认受 DBX 高危权限管控
 
 | Toolset | 说明 | 工具数量 |
 | :--- | :--- | :---: |
-| `my` | 我的地盘、我的动态、消息中心、指派给我与待办 CRUD/流转 | 12 |
+| `my` | 我的地盘、动态、日报/周报/月报生成、消息中心与待办 CRUD/流转 | 14 |
 | `products` | 产品、产品计划与需求全流程 | 8 |
 | `projects` | 项目与执行（迭代/阶段）查询 | 3 |
 | `tasks` | 任务 CRUD、状态流转与 `recordWorkhour` 工时登记 | 7 |

@@ -233,6 +233,69 @@ func (s *Service) MyAssignedItems(ctx context.Context, kind string, limit int) (
 	}
 }
 
+// MyAssignedItemsFiltered wraps MyAssignedItems with optional client-side status
+// and keyword filters so AI agents can query specific subsets cleanly.
+func (s *Service) MyAssignedItemsFiltered(ctx context.Context, kind, status, keyword string, limit int) (map[string]any, *zentao.APIError) {
+	res, err := s.MyAssignedItems(ctx, kind, limit)
+	if err != nil {
+		return nil, err
+	}
+	stFilter := strings.ToLower(strings.TrimSpace(status))
+	if stFilter == "all" {
+		stFilter = ""
+	}
+	kw := strings.TrimSpace(keyword)
+	if stFilter == "" && kw == "" {
+		return res, nil
+	}
+
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "", "task":
+		items, _ := res["items"].([]zentao.Task)
+		out := make([]zentao.Task, 0, len(items))
+		for _, item := range items {
+			if stFilter != "" && !strings.EqualFold(item.Status, stFilter) {
+				continue
+			}
+			if !matchesKeyword(kw, item.Name, item.Desc, intStr(item.ID)) {
+				continue
+			}
+			out = append(out, item)
+		}
+		res["items"] = out
+		res["matchedTotal"] = len(out)
+	case "bug":
+		items, _ := res["items"].([]zentao.Bug)
+		out := make([]zentao.Bug, 0, len(items))
+		for _, item := range items {
+			if stFilter != "" && !strings.EqualFold(item.Status, stFilter) {
+				continue
+			}
+			if !matchesKeyword(kw, item.Title, item.Steps, intStr(item.ID)) {
+				continue
+			}
+			out = append(out, item)
+		}
+		res["items"] = out
+		res["matchedTotal"] = len(out)
+	case "story":
+		items, _ := res["items"].([]zentao.Story)
+		out := make([]zentao.Story, 0, len(items))
+		for _, item := range items {
+			if stFilter != "" && !strings.EqualFold(item.Status, stFilter) {
+				continue
+			}
+			if !matchesKeyword(kw, item.Title, item.Spec, intStr(item.ID)) {
+				continue
+			}
+			out = append(out, item)
+		}
+		res["items"] = out
+		res["matchedTotal"] = len(out)
+	}
+	return res, nil
+}
+
 func (s *Service) MyDashboard(ctx context.Context) (zentao.MyDashboardData, *zentao.APIError) {
 	status := s.Status()
 	res := zentao.MyDashboardData{
