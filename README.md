@@ -11,7 +11,7 @@
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/sav7ng/dbx-plugin-zentao/ci.yml?branch=main&style=flat-square" /></a>
 <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/sav7ng/dbx-plugin-zentao.svg?style=flat-square" /></a>
 <img alt="ZenTao 20.4+" src="https://img.shields.io/badge/ZenTao-20.4%2B-1677ff?style=flat-square" />
-<img alt="MCP 35 Tools" src="https://img.shields.io/badge/MCP-35%20Tools-0ea5e9?style=flat-square" />
+<img alt="MCP 38 Tools" src="https://img.shields.io/badge/MCP-38%20Tools-0ea5e9?style=flat-square" />
 <br />
 <a href="https://dbxio.com">DBX 官网</a> ·
 <a href="https://github.com/t8y2/dbx-store">DBX 插件商店</a> ·
@@ -58,7 +58,7 @@
 
 在 DBX **设置 → MCP → 能力** 中找到 `ZenTao` 插件，按需勾选工具组并授权 `read` / `write` / `full` 权限后，外部 AI 客户端即可通过 DBX MCP 直接调用 `dbx_zentao__*` 工具：
 
-- 查询概览：`dbx_zentao__my_dashboard`、`dbx_zentao__my_assigned_items`、`dbx_zentao__list_todos`
+- 查询概览：`dbx_zentao__my_dashboard`、`dbx_zentao__my_assigned_items`、`dbx_zentao__list_todos`、`dbx_zentao__list_messages`
 - 研发查询：`dbx_zentao__list_products`、`dbx_zentao__list_stories`、`dbx_zentao__list_tasks`、`dbx_zentao__list_bugs`
 - 流转与工时：`dbx_zentao__transition_task`、`dbx_zentao__record_task_workhour`、`dbx_zentao__transition_bug`
 
@@ -66,20 +66,20 @@
 
 **控制面板（Workbench）**：基于 React 18 + Ant Design 5 构建，运行在 DBX 沙箱工作台中
 
-- [x] **我的地盘与动态**：默认选中「指派给我的任务」，支持待办（Todo）增删改与状态流转；新增「我的动态」时间线（7 个时间维度、隐藏登录/退出、按日期折叠分组、对象快捷跳转）
+- [x] **我的地盘、动态与消息**：默认选中「指派给我的任务」，支持待办（Todo）增删改与状态流转；内置「我的动态」时间线（7 个时间维度、隐藏登录/退出、按日期折叠分组、对象快捷跳转）；顶部右上角通知铃铛弹窗与独立「消息中心」页面（未读/全部标签、未读角标、单条/全部已读、标为未读、清空已读/全部、关联对象跳转）
 - [x] **研发主流程**：覆盖产品与需求、项目与执行（支持一键下钻任务）、任务管理与工时登记（`recordWorkhour`）、Bug 跟踪（确认 / 指派 / 解决 / 关闭 / 激活）及操作历史
 - [x] **高效列表体验**：所有主流程列表默认按当前登录账号筛选，全部数据表支持点击表头列排序，并保留一键清空与姓名/账号模糊搜索
 - [x] **安全与主题适配**：默认处于只读保护模式（顶部开关解锁编辑），自适应 DBX 浅色/深色主题与 `zh-CN` / `en` 双语，左下角显示版本号与开源仓库入口
 
-**MCP 能力（6 Toolsets · 35 Tools）**：严格按最小权限分级，凭据永不经过模型
+**MCP 能力（6 Toolsets · 38 Tools）**：严格按最小权限分级，凭据永不经过模型
 
-- [x] **只读（`read` · 18 个）**：标记 `readOnlyHint: true`，涵盖个人与动态、产品、项目、执行、任务、Bug、用户与版本查询
-- [x] **读写流转（`write` · 13 个）**：支持创建、编辑、指派、状态流转、备注与任务工时登记
-- [x] **高危删除（`full` · 4 个）**：标记 `destructiveHint: true`，默认受 DBX 高危权限管控
+- [x] **只读（`read` · 19 个）**：标记 `readOnlyHint: true`，涵盖个人、动态、消息、产品、项目、执行、任务、Bug、用户与版本查询
+- [x] **读写流转（`write` · 14 个）**：支持创建、编辑、指派、状态流转、消息已读/未读标记、备注与任务工时登记
+- [x] **高危删除（`full` · 5 个）**：标记 `destructiveHint: true`，默认受 DBX 高危权限管控
 
 | Toolset | 说明 | 工具数量 |
 | :--- | :--- | :---: |
-| `my` | 我的地盘、我的动态、指派给我与待办 CRUD/流转 | 9 |
+| `my` | 我的地盘、我的动态、消息中心、指派给我与待办 CRUD/流转 | 12 |
 | `products` | 产品、产品计划与需求全流程 | 8 |
 | `projects` | 项目与执行（迭代/阶段）查询 | 3 |
 | `tasks` | 任务 CRUD、状态流转与 `recordWorkhour` 工时登记 | 7 |

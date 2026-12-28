@@ -25,6 +25,9 @@ const MCP_TOOLS: McpToolRow[] = [
   { toolset: 'my', name: 'update_todo', access: 'write', descZh: '编辑待办事项', descEn: 'Update a todo' },
   { toolset: 'my', name: 'transition_todo', access: 'write', descZh: '流转待办状态/指派', descEn: 'Transition or assign todo' },
   { toolset: 'my', name: 'delete_todo', access: 'full', descZh: '删除待办（高危）', descEn: 'Delete a todo' },
+  { toolset: 'my', name: 'list_messages', access: 'read', descZh: '查询站内未读/全部消息（按日期分组并解析对象引用）', descEn: 'List unread or all ZenTao messages grouped by date' },
+  { toolset: 'my', name: 'mark_messages_read', access: 'write', descZh: '标记单条/全部消息为已读，或标记单条为未读', descEn: 'Mark one/all messages read or one unread' },
+  { toolset: 'my', name: 'delete_messages', access: 'full', descZh: '删除单条/已读/全部站内消息（高危）', descEn: 'Delete one, all read, or all messages' },
   { toolset: 'products', name: 'list_products', access: 'read', descZh: '列出可见产品', descEn: 'List products' },
   { toolset: 'products', name: 'list_product_plans', access: 'read', descZh: '列出产品计划', descEn: 'List product plans' },
   { toolset: 'products', name: 'list_stories', access: 'read', descZh: '查询需求列表', descEn: 'List stories' },
@@ -119,7 +122,7 @@ export const ConnectionMcpPage: React.FC = () => {
 
       <Card
         bordered
-        title={locale === 'en' ? 'Exposed DBX MCP Tools (35)' : 'DBX MCP 暴露工具清单（共 35 个）'}
+        title={locale === 'en' ? 'Exposed DBX MCP Tools (38)' : 'DBX MCP 暴露工具清单（共 38 个）'}
         extra={<Input.Search allowClear style={{ width: 240 }} placeholder={t.search} onChange={(e) => setKeyword(e.target.value)} />}
       >
         <Alert

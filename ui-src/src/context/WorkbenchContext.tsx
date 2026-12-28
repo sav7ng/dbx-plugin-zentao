@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { invokeRPC, storageGet, storageSet, waitForHost } from '../bridge/dbx';
 import { getMessages, normalizeLocale } from '../i18n/messages';
 import type { LocaleKey, Messages } from '../i18n/messages';
-import type { ChannelStatus, Product, Project, UserSummary } from '../types/zentao';
+import type { ChannelStatus, MessageUnreadCount, Product, Project, UserSummary } from '../types/zentao';
 
 interface WorkbenchContextValue {
   ready: boolean;
@@ -21,6 +21,8 @@ interface WorkbenchContextValue {
   products: Product[];
   projects: Project[];
   users: UserSummary[];
+  unreadMessageCount: number;
+  refreshUnreadMessages: () => Promise<void>;
   reloadMeta: () => Promise<void>;
   relogin: () => Promise<void>;
   pendingExecutionNav: { projectId: number; executionId: number } | null;
@@ -45,6 +47,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [products, setProducts] = useState<Product[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [users, setUsers] = useState<UserSummary[]>([]);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [pendingExecutionNav, setPendingExecutionNav] = useState<{ projectId: number; executionId: number } | null>(null);
 
   const applyTheme = useCallback((appearance?: string, tokens?: Record<string, string>) => {
@@ -87,20 +90,36 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [applyTheme]);
 
+  const refreshUnreadMessages = useCallback(async () => {
+    if (!connectionId) return;
+    try {
+      const res = await invokeRPC<MessageUnreadCount>('zentao/messages/unreadCount', { connectionId });
+      setUnreadMessageCount(Math.max(0, Number(res?.unreadCount || 0)));
+    } catch {
+      setUnreadMessageCount(0);
+    }
+  }, [connectionId]);
+
   const reloadMeta = useCallback(async () => {
     if (!connectionId) return;
     setStatusError('');
     try {
       const st = await invokeRPC<ChannelStatus>('zentao/status', { connectionId });
       setStatus(st);
-      const [prodRes, projRes, userRes] = await Promise.allSettled([
+      const [prodRes, projRes, userRes, msgRes] = await Promise.allSettled([
         invokeRPC<{ items: Product[] }>('zentao/products/list', { connectionId }),
         invokeRPC<{ items: Project[] }>('zentao/projects/list', { connectionId, page: 1, limit: 100 }),
         invokeRPC<{ items: UserSummary[] }>('zentao/users', { connectionId, page: 1, limit: 200 }),
+        invokeRPC<MessageUnreadCount>('zentao/messages/unreadCount', { connectionId }),
       ]);
       if (prodRes.status === 'fulfilled') setProducts(prodRes.value.items || []);
       if (projRes.status === 'fulfilled') setProjects(projRes.value.items || []);
       if (userRes.status === 'fulfilled') setUsers(userRes.value.items || []);
+      if (msgRes.status === 'fulfilled') {
+        setUnreadMessageCount(Math.max(0, Number(msgRes.value?.unreadCount || 0)));
+      } else {
+        setUnreadMessageCount(0);
+      }
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : String(err));
     }
@@ -149,6 +168,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       products,
       projects,
       users,
+      unreadMessageCount,
+      refreshUnreadMessages,
       reloadMeta,
       relogin,
       pendingExecutionNav,
@@ -172,6 +193,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       products,
       projects,
       users,
+      unreadMessageCount,
+      refreshUnreadMessages,
       reloadMeta,
       relogin,
       pendingExecutionNav,

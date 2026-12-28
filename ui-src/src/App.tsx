@@ -7,6 +7,7 @@ import { AdminLayout } from './components/AdminLayout';
 import { WorkbenchProvider, useWorkbench } from './context/WorkbenchContext';
 import { BugsPage } from './pages/BugsPage';
 import { ConnectionMcpPage } from './pages/ConnectionMcpPage';
+import { MessagesPage } from './pages/MessagesPage';
 import { MyDashboardPage } from './pages/MyDashboardPage';
 import { MyDynamicsPage } from './pages/MyDynamicsPage';
 import { ProjectsPage } from './pages/ProjectsPage';
@@ -26,6 +27,7 @@ const ThemedShell: React.FC = () => {
             <Route element={<AdminLayout />}>
               <Route path="/" element={<MyDashboardPage />} />
               <Route path="/dynamics" element={<MyDynamicsPage />} />
+              <Route path="/messages" element={<MessagesPage />} />
               <Route path="/stories" element={<StoriesPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/tasks" element={<TasksPage />} />

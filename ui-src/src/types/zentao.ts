@@ -261,3 +261,38 @@ export interface MyDynamicsResult {
   total: number;
   groups: DynamicDateGroup[];
 }
+
+export interface MessageItem {
+  id: number;
+  subject?: string;
+  content: string;
+  prefixText?: string;
+  linkText?: string;
+  objectType?: string;
+  objectID?: number;
+  actionID?: number;
+  createdBy?: string;
+  createdByName?: string;
+  createdDate?: string;
+  showTime?: string;
+  status?: string;
+  read: boolean;
+}
+
+export interface MessageDateGroup {
+  date: string;
+  items: MessageItem[];
+}
+
+export interface MessageListResult {
+  active: 'unread' | 'all';
+  unreadCount: number;
+  allCount: number;
+  total: number;
+  groups: MessageDateGroup[];
+}
+
+export interface MessageUnreadCount {
+  unreadCount: number;
+  showCount: number;
+}

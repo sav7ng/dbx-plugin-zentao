@@ -20,6 +20,7 @@ import {
 import type { MenuProps } from 'antd';
 import {
   ApiOutlined,
+  BellOutlined,
   BugOutlined,
   CheckSquareOutlined,
   DashboardOutlined,
@@ -36,6 +37,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { openExternalUrl } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
+import { MessageBellPopover } from './MessageBellPopover';
 
 const { Header, Sider, Content } = Layout;
 
@@ -50,6 +52,7 @@ export const AdminLayout: React.FC = () => {
     locale,
     connectionName,
     status,
+    unreadMessageCount,
     writeMode,
     setWriteMode,
     triggerRefresh,
@@ -71,6 +74,7 @@ export const AdminLayout: React.FC = () => {
   const routeMeta: Record<string, { group: string; title: string }> = {
     '/': { group: t.groupOverview, title: t.navMy },
     '/dynamics': { group: t.groupOverview, title: t.navDynamics },
+    '/messages': { group: t.groupOverview, title: t.navMessages },
     '/stories': { group: t.groupWorkflow, title: t.navStories },
     '/projects': { group: t.groupWorkflow, title: t.navProjects },
     '/tasks': { group: t.groupWorkflow, title: t.navTasks },
@@ -85,6 +89,18 @@ export const AdminLayout: React.FC = () => {
       children: [
         { key: '/', icon: <DashboardOutlined />, label: t.navMy },
         { key: '/dynamics', icon: <HistoryOutlined />, label: t.navDynamics },
+        {
+          key: '/messages',
+          icon: <BellOutlined />,
+          label: !collapsed && unreadMessageCount > 0 ? (
+            <Flex align="center" justify="space-between" gap={8}>
+              <span>{t.navMessages}</span>
+              <Badge count={unreadMessageCount} overflowCount={99} size="small" />
+            </Flex>
+          ) : (
+            t.navMessages
+          ),
+        },
       ],
     },
     {
@@ -330,6 +346,8 @@ export const AdminLayout: React.FC = () => {
             </Flex>
 
             <Space size={SPACE.xs} style={{ flexShrink: 0 }}>
+              <MessageBellPopover />
+              <Divider type="vertical" style={{ margin: '0 2px' }} />
               <Tag
                 color={writeMode ? 'warning' : 'default'}
                 icon={writeMode ? <UnlockOutlined /> : <LockOutlined />}

@@ -8,6 +8,7 @@ export interface Messages {
   groupSystem: string;
   navMy: string;
   navDynamics: string;
+  navMessages: string;
   navStories: string;
   navProjects: string;
   navTasks: string;
@@ -76,6 +77,7 @@ const zhCN: Messages = {
   groupSystem: '系统与集成',
   navMy: '我的地盘',
   navDynamics: '我的动态',
+  navMessages: '消息中心',
   navStories: '产品与需求',
   navProjects: '项目与执行',
   navTasks: '任务管理',
@@ -144,6 +146,7 @@ const en: Messages = {
   groupSystem: 'System',
   navMy: 'My Dashboard',
   navDynamics: 'My Dynamics',
+  navMessages: 'Messages',
   navStories: 'Products & Stories',
   navProjects: 'Projects & Executions',
   navTasks: 'Tasks',
