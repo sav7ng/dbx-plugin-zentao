@@ -227,3 +227,37 @@ export interface MyDashboardData {
   pageApiAvailable: boolean;
   pageApiError?: string;
 }
+
+export interface DynamicItem {
+  id: number;
+  objectType: string;
+  objectID: number;
+  product?: string;
+  project?: number;
+  execution?: number;
+  actor: string;
+  actorName: string;
+  action: string;
+  actionLabel?: string;
+  objectLabel?: string;
+  objectName?: string;
+  objectLink?: string;
+  date?: string;
+  originalDate?: string;
+  time?: string;
+  comment?: string;
+  extra?: string;
+  major: boolean;
+}
+
+export interface DynamicDateGroup {
+  date: string;
+  items: DynamicItem[];
+}
+
+export interface MyDynamicsResult {
+  type: string;
+  recTotal: number;
+  total: number;
+  groups: DynamicDateGroup[];
+}

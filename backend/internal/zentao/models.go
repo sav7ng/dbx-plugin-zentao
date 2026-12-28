@@ -569,3 +569,38 @@ type MyDynamicsResult struct {
 	Total    int                `json:"total"`
 	Groups   []DynamicDateGroup `json:"groups"`
 }
+
+type MessageItem struct {
+	ID            int    `json:"id"`
+	Subject       string `json:"subject,omitempty"`
+	Content       string `json:"content"`
+	PrefixText    string `json:"prefixText,omitempty"`
+	LinkText      string `json:"linkText,omitempty"`
+	ObjectType    string `json:"objectType,omitempty"`
+	ObjectID      int    `json:"objectID,omitempty"`
+	ActionID      int    `json:"actionID,omitempty"`
+	CreatedBy     string `json:"createdBy,omitempty"`
+	CreatedByName string `json:"createdByName,omitempty"`
+	CreatedDate   string `json:"createdDate,omitempty"`
+	ShowTime      string `json:"showTime,omitempty"`
+	Status        string `json:"status,omitempty"`
+	Read          bool   `json:"read"`
+}
+
+type MessageDateGroup struct {
+	Date  string        `json:"date"`
+	Items []MessageItem `json:"items"`
+}
+
+type MessageListResult struct {
+	Active      string             `json:"active"`
+	UnreadCount int                `json:"unreadCount"`
+	AllCount    int                `json:"allCount"`
+	Total       int                `json:"total"`
+	Groups      []MessageDateGroup `json:"groups"`
+}
+
+type MessageUnreadCount struct {
+	UnreadCount int `json:"unreadCount"`
+	ShowCount   int `json:"showCount"`
+}

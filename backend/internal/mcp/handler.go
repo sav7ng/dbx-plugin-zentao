@@ -154,6 +154,24 @@ func dispatchTool(ctx context.Context, svc *service.Service, tool string, args m
 		})
 	case "delete_todo":
 		return svc.DeleteTodo(ctx, argInt(args, "id"))
+	case "list_messages":
+		return svc.ListMessages(ctx, service.MessageFilter{
+			Tab:        argStr(args, "tab"),
+			ObjectType: argStr(args, "objectType"),
+			Keyword:    argStr(args, "keyword"),
+			Limit:      argInt(args, "limit"),
+		})
+	case "mark_messages_read":
+		return svc.MarkMessagesRead(ctx, service.MessageReadInput{
+			ID:     argInt(args, "messageId"),
+			All:    argBool(args, "all"),
+			Unread: strings.EqualFold(argStr(args, "action"), "unread"),
+		})
+	case "delete_messages":
+		return svc.DeleteMessages(ctx, service.MessageDeleteInput{
+			ID:    argInt(args, "messageId"),
+			Scope: argStr(args, "scope"),
+		})
 
 	// products
 	case "list_products":

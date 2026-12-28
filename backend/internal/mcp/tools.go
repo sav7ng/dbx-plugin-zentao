@@ -60,11 +60,11 @@ func strArrProp(desc string) map[string]any {
 	}
 }
 
-// Tools returns all 35 ZenTao MCP tools across 6 toolsets (my, products,
+// Tools returns all 38 ZenTao MCP tools across 6 toolsets (my, products,
 // projects, tasks, bugs, users). Keep strictly in sync with manifest.json.
 func Tools() []ToolSpec {
 	return []ToolSpec{
-		// --- my (9) ---
+		// --- my (12) ---
 		{
 			Name:        "my_profile",
 			Description: "Get the current authenticated ZenTao user profile and visible product/project/execution scope.",
@@ -152,6 +152,35 @@ func Tools() []ToolSpec {
 			InputSchema: objSchema(map[string]any{
 				"id": intProp("Todo ID to delete."),
 			}, "id"),
+			Annotations: deleteAnno(),
+		},
+		{
+			Name:        "list_messages",
+			Description: "List ZenTao notification messages (unread or all), grouped by date with parsed object references.",
+			InputSchema: objSchema(map[string]any{
+				"tab":        enumProp("Message tab to fetch.", "unread", "all"),
+				"objectType": enumProp("Optional object type filter.", "all", "story", "task", "bug", "todo"),
+				"keyword":    strProp("Optional keyword matching message content, subject, sender, or object ID."),
+				"limit":      intProp("Maximum number of messages to return (default 200, max 500)."),
+			}),
+			Annotations: readAnno(),
+		},
+		{
+			Name:        "mark_messages_read",
+			Description: "Mark one ZenTao message or all messages as read, or mark one message as unread.",
+			InputSchema: objSchema(map[string]any{
+				"action":    enumProp("Mark action (default read).", "read", "unread"),
+				"messageId": intProp("Target message ID (required for single message or unread)."),
+				"all":       boolProp("When true with action=read, mark all messages as read."),
+			}),
+		},
+		{
+			Name:        "delete_messages",
+			Description: "Delete one ZenTao notification message, all read messages, or all messages. Destructive action.",
+			InputSchema: objSchema(map[string]any{
+				"scope":     enumProp("Deletion scope.", "single", "allread", "all"),
+				"messageId": intProp("Target message ID (required when scope=single)."),
+			}, "scope"),
 			Annotations: deleteAnno(),
 		},
 

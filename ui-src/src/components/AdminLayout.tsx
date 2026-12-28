@@ -25,6 +25,7 @@ import {
   DashboardOutlined,
   FileTextOutlined,
   GithubOutlined,
+  HistoryOutlined,
   HomeOutlined,
   LockOutlined,
   ProjectOutlined,
@@ -69,6 +70,7 @@ export const AdminLayout: React.FC = () => {
 
   const routeMeta: Record<string, { group: string; title: string }> = {
     '/': { group: t.groupOverview, title: t.navMy },
+    '/dynamics': { group: t.groupOverview, title: t.navDynamics },
     '/stories': { group: t.groupWorkflow, title: t.navStories },
     '/projects': { group: t.groupWorkflow, title: t.navProjects },
     '/tasks': { group: t.groupWorkflow, title: t.navTasks },
@@ -80,7 +82,10 @@ export const AdminLayout: React.FC = () => {
     {
       type: 'group',
       label: t.groupOverview,
-      children: [{ key: '/', icon: <DashboardOutlined />, label: t.navMy }],
+      children: [
+        { key: '/', icon: <DashboardOutlined />, label: t.navMy },
+        { key: '/dynamics', icon: <HistoryOutlined />, label: t.navDynamics },
+      ],
     },
     {
       type: 'group',

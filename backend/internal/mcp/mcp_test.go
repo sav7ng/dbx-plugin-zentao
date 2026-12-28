@@ -63,8 +63,8 @@ func TestManifestMCPParityAndSchema(t *testing.T) {
 	}
 
 	tools := Tools()
-	if len(tools) != 35 {
-		t.Fatalf("expected 35 MCP tools, got %d", len(tools))
+	if len(tools) != 38 {
+		t.Fatalf("expected 38 MCP tools, got %d", len(tools))
 	}
 	if len(mcpToolsManifest) != len(tools) {
 		t.Fatalf("manifest tools count (%d) != Go Tools() count (%d)", len(mcpToolsManifest), len(tools))

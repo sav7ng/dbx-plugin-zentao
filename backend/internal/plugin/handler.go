@@ -105,6 +105,26 @@ func (h *Handler) Dispatch(method string, params map[string]any, notify func(str
 		return svc.MyDynamics(ctx, f)
 	case "zentao/my/work":
 		return svc.MyAssignedItems(ctx, strVal(params["kind"], "task"), intVal(params["limit"]))
+	case "zentao/messages/unreadCount":
+		return svc.UnreadMessageCount(ctx)
+	case "zentao/messages/list":
+		var f service.MessageFilter
+		if e := decodeMap(params, &f); e != nil {
+			return nil, e
+		}
+		return svc.ListMessages(ctx, f)
+	case "zentao/messages/markRead":
+		var in service.MessageReadInput
+		if e := decodeMap(params, &in); e != nil {
+			return nil, e
+		}
+		return svc.MarkMessagesRead(ctx, in)
+	case "zentao/messages/delete":
+		var in service.MessageDeleteInput
+		if e := decodeMap(params, &in); e != nil {
+			return nil, e
+		}
+		return svc.DeleteMessages(ctx, in)
 	case "zentao/todos/list":
 		res, waitCount, doingCount, e := svc.ListTodos(ctx, service.TodoFilter{
 			Type:   strVal(params["type"], "all"),

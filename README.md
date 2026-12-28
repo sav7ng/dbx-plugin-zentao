@@ -11,7 +11,7 @@
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/sav7ng/dbx-plugin-zentao/ci.yml?branch=main&style=flat-square" /></a>
 <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/sav7ng/dbx-plugin-zentao.svg?style=flat-square" /></a>
 <img alt="ZenTao 20.4+" src="https://img.shields.io/badge/ZenTao-20.4%2B-1677ff?style=flat-square" />
-<img alt="MCP 34 Tools" src="https://img.shields.io/badge/MCP-34%20Tools-0ea5e9?style=flat-square" />
+<img alt="MCP 35 Tools" src="https://img.shields.io/badge/MCP-35%20Tools-0ea5e9?style=flat-square" />
 <br />
 <a href="https://dbxio.com">DBX 官网</a> ·
 <a href="https://github.com/t8y2/dbx-store">DBX 插件商店</a> ·
@@ -66,20 +66,20 @@
 
 **控制面板（Workbench）**：基于 React 18 + Ant Design 5 构建，运行在 DBX 沙箱工作台中
 
-- [x] **我的地盘**：默认选中「指派给我的任务」，支持待办（Todo）增删改与状态流转，直观查看指派给我的任务、Bug 与需求计数
+- [x] **我的地盘与动态**：默认选中「指派给我的任务」，支持待办（Todo）增删改与状态流转；新增「我的动态」时间线（7 个时间维度、隐藏登录/退出、按日期折叠分组、对象快捷跳转）
 - [x] **研发主流程**：覆盖产品与需求、项目与执行（支持一键下钻任务）、任务管理与工时登记（`recordWorkhour`）、Bug 跟踪（确认 / 指派 / 解决 / 关闭 / 激活）及操作历史
 - [x] **高效列表体验**：所有主流程列表默认按当前登录账号筛选，全部数据表支持点击表头列排序，并保留一键清空与姓名/账号模糊搜索
 - [x] **安全与主题适配**：默认处于只读保护模式（顶部开关解锁编辑），自适应 DBX 浅色/深色主题与 `zh-CN` / `en` 双语，左下角显示版本号与开源仓库入口
 
-**MCP 能力（6 Toolsets · 34 Tools）**：严格按最小权限分级，凭据永不经过模型
+**MCP 能力（6 Toolsets · 35 Tools）**：严格按最小权限分级，凭据永不经过模型
 
-- [x] **只读（`read` · 17 个）**：标记 `readOnlyHint: true`，涵盖个人、产品、项目、执行、任务、Bug、用户与版本查询
+- [x] **只读（`read` · 18 个）**：标记 `readOnlyHint: true`，涵盖个人与动态、产品、项目、执行、任务、Bug、用户与版本查询
 - [x] **读写流转（`write` · 13 个）**：支持创建、编辑、指派、状态流转、备注与任务工时登记
 - [x] **高危删除（`full` · 4 个）**：标记 `destructiveHint: true`，默认受 DBX 高危权限管控
 
 | Toolset | 说明 | 工具数量 |
 | :--- | :--- | :---: |
-| `my` | 我的地盘、指派给我与待办 CRUD/流转 | 8 |
+| `my` | 我的地盘、我的动态、指派给我与待办 CRUD/流转 | 9 |
 | `products` | 产品、产品计划与需求全流程 | 8 |
 | `projects` | 项目与执行（迭代/阶段）查询 | 3 |
 | `tasks` | 任务 CRUD、状态流转与 `recordWorkhour` 工时登记 | 7 |
@@ -95,23 +95,20 @@
 ## 本地开发与打包
 
 ```bash
-# 1. OpenSpec 规范校验
-openspec validate --specs --strict
-
-# 2. Go Sidecar 单元测试与静态检查
+# 1. Go Sidecar 单元测试与静态检查
 cd backend && go test -v -race ./... && go vet ./...
 
-# 3. 安装并构建 React 工作台（输出到 ui/ 并打印 DBX_UI_BUILD_SUCCESS）
+# 2. 安装并构建 React 工作台（输出到 ui/ 并打印 DBX_UI_BUILD_SUCCESS）
 pnpm --dir ui-src install
 pnpm --dir ui-src run build
 
-# 4. 启动 DBX Dev-Host 本地调试
+# 3. 启动 DBX Dev-Host 本地调试
 npx @dbx-app/plugin-cli dev --path . --port 5190
 
-# 5. 打包当前平台的未签名候选 .dbxp 包
+# 4. 打包当前平台的未签名候选 .dbxp 包
 npx @dbx-app/plugin-cli package .
 
-# 6. 在 macOS/Linux 上交叉打包 Windows x64 本地测试包
+# 5. 在 macOS/Linux 上交叉打包 Windows x64 本地测试包
 node scripts/package-target.mjs --target windows-x64
 ```
 
@@ -123,7 +120,6 @@ node scripts/package-target.mjs --target windows-x64
 - **DBX 官方插件商店**：[t8y2/dbx-store](https://github.com/t8y2/dbx-store)
 - **DBX 插件开发文档**：<https://dbxio.com/cn/docs/plugin-development>
 - **禅道 REST API 文档**：<https://www.zentao.net/book/api/1397.html>
-- **项目研发规范**：内置 `zentao-plugin-workflow` 自定义 OpenSpec 工作流（位于 `openspec/` 与 `.agents/`），用于规范化需求、设计、MCP 安全审计与发布验收
 
 ## 许可证
 
@@ -135,9 +131,8 @@ node scripts/package-target.mjs --target windows-x64
 
 欢迎通过 [Issues](https://github.com/sav7ng/dbx-plugin-zentao/issues) 反馈问题或提交 Pull Request。提交改动前请确保以下校验全部通过：
 
-1. `openspec validate --specs --strict`
-2. `cd backend && go test -v -race ./... && go vet ./...`
-3. `pnpm --dir ui-src run build`
-4. 遵循 `.agents/rules/` 中的架构与安全规范，严禁提交任何内网 IP、真实账号、Token 或 Cookie
+1. `cd backend && go test -v -race ./... && go vet ./...`
+2. `pnpm --dir ui-src run build`
+3. 严禁提交任何内网 IP、真实账号、Token 或 Cookie
 
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/graphs/contributors"><img src="https://contrib.rocks/image?repo=sav7ng/dbx-plugin-zentao" alt="Contributors" /></a>

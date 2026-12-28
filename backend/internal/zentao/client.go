@@ -299,6 +299,18 @@ func decodePageEnvelope(body []byte, secrets []string) (json.RawMessage, *APIErr
 		return nil, NewError(ErrAuth, "禅道页面会话已过期，返回登录页")
 	}
 
+	// Some ZenTao ajax* handlers return plain text or scalar JSON ("success", "fail", 1, 0)
+	// instead of an object envelope.
+	if trimmed[0] != '{' {
+		unquoted := strings.TrimSpace(strings.Trim(string(trimmed), `"`))
+		if strings.EqualFold(unquoted, "success") || unquoted == "1" || strings.EqualFold(unquoted, "true") {
+			return json.RawMessage("{}"), nil
+		}
+		if strings.EqualFold(unquoted, "fail") || strings.EqualFold(unquoted, "false") || unquoted == "0" {
+			return nil, NewErrorWithDetail(ErrUpstream, "禅道操作失败", Redact(truncate(unquoted, 120), secrets...))
+		}
+	}
+
 	var env struct {
 		Status  string          `json:"status"`
 		Result  string          `json:"result"`
@@ -380,7 +392,7 @@ func isJSONLoginPayload(data []byte) bool {
 		return false
 	}
 	// Never treat actual data responses as login payloads.
-	for _, key := range []string{"todos", "tasks", "bugs", "stories", "actions", "sessionID"} {
+	for _, key := range []string{"todos", "tasks", "bugs", "stories", "actions", "sessionID", "unreadMessages", "allMessages"} {
 		if _, ok := obj[key]; ok {
 			return false
 		}

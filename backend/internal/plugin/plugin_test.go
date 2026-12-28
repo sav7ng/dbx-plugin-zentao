@@ -260,3 +260,204 @@ func TestMyDynamicsAndEmptyDateGroups(t *testing.T) {
 		t.Fatalf("unexpected dynamics yesterday result: %s", raw2)
 	}
 }
+
+func TestMessagesListMarkReadAndDelete(t *testing.T) {
+	var (
+		sawUnreadCount bool
+		sawDropmenu    bool
+		sawReadOne     bool
+		sawReadAll     bool
+		sawMarkUnread  bool
+		sawDelAllRead  bool
+		sawDelOne      bool
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"tok-msg"}`))
+			return
+		case "/api.php/v1/user":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"profile":{"id":14,"account":"dev1","realname":"Dev One","role":{"code":"dev","name":"研发"}}}`))
+			return
+		case "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1", "users": map[string]string{"dev1": "Dev One", "alice": "Alice"}})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "message" && f == "ajaxGetMessage" {
+				if strings.HasPrefix(r.URL.RawQuery, "m=message&f=ajaxGetMessage&windowBlur=0&t=json") {
+					sawUnreadCount = true
+				}
+				_, _ = w.Write([]byte(`{"newCount":3,"showCount":1}`))
+				return
+			}
+			if m == "message" && f == "ajaxGetDropmenu" {
+				if strings.HasPrefix(r.URL.RawQuery, "m=message&f=ajaxGetDropmenu&active=unread&t=json") {
+					sawDropmenu = true
+					inner, _ := json.Marshal(map[string]any{
+						"title":       "",
+						"active":      "unread",
+						"unreadCount": 2,
+						"unreadMessages": map[string]any{
+							"2026-12-26": []map[string]any{
+								{
+									"id":          101,
+									"objectType":  "message",
+									"objectID":    0,
+									"action":      9001,
+									"data":        `Alice created task <a data-url="http://mock.local/index.php?m=task&f=view&id=501" href="###" onclick="clickMessage(this)">[#501::Fix login timeout]</a>`,
+									"createdBy":   "alice",
+									"createdDate": "2026-12-26 12:58:00",
+									"status":      "wait",
+									"showTime":    "12-26 12:58",
+								},
+							},
+							"2026-12-28": []map[string]any{
+								{
+									"id":          102,
+									"objectType":  "message",
+									"objectID":    0,
+									"action":      9002,
+									"data":        `Alice edited story <a data-url="http://mock.local/index.php?m=story&f=view&id=602" href="###" onclick="clickMessage(this)">[#602::Optimize export list]</a>`,
+									"createdBy":   "alice",
+									"createdDate": "2026-12-28 14:23:39",
+									"status":      "wait",
+									"showTime":    "1小时前",
+								},
+							},
+						},
+						"allMessages": map[string]any{
+							"2026-12-28": []map[string]any{{"id": 102}},
+							"2026-12-26": []map[string]any{{"id": 101}},
+							"2026-12-20": []map[string]any{{"id": 99}},
+						},
+						"pager": nil,
+					})
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+					return
+				}
+				// Empty unread list serialized as PHP [] array.
+				inner, _ := json.Marshal(map[string]any{
+					"title":          "",
+					"active":         "all",
+					"unreadCount":    0,
+					"unreadMessages": []any{},
+					"allMessages":    []any{},
+					"pager":          nil,
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "message" && f == "ajaxMarkRead" {
+				if strings.HasPrefix(r.URL.RawQuery, "m=message&f=ajaxMarkRead&messageID=101&t=json") {
+					sawReadOne = true
+				}
+				if strings.HasPrefix(r.URL.RawQuery, "m=message&f=ajaxMarkRead&messageID=all&t=json") {
+					sawReadAll = true
+				}
+				_, _ = w.Write([]byte(`success`))
+				return
+			}
+			if m == "message" && f == "ajaxMarkUnread" {
+				if strings.HasPrefix(r.URL.RawQuery, "m=message&f=ajaxMarkUnread&messageID=101&t=json") {
+					sawMarkUnread = true
+				}
+				_, _ = w.Write([]byte(`"success"`))
+				return
+			}
+			if m == "message" && f == "ajaxDelete" {
+				if strings.HasPrefix(r.URL.RawQuery, "m=message&f=ajaxDelete&messageID=allread&t=json") {
+					sawDelAllRead = true
+				}
+				if strings.HasPrefix(r.URL.RawQuery, "m=message&f=ajaxDelete&messageID=101&t=json") {
+					sawDelOne = true
+				}
+				_, _ = w.Write([]byte(`1`))
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	params := map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-msg",
+			"name":            "Msg ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}
+	if _, err := h.Dispatch("connection/connect", params, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	// 1. Unread count
+	cntRes, err := h.Dispatch("zentao/messages/unreadCount", map[string]any{"connectionId": "conn-msg"}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("unreadCount failed: %v", err)
+	}
+	cntRaw, _ := json.Marshal(cntRes)
+	if !strings.Contains(string(cntRaw), `"unreadCount":3`) || !strings.Contains(string(cntRaw), `"showCount":1`) {
+		t.Fatalf("unexpected unreadCount result: %s", cntRaw)
+	}
+
+	// 2. List unread messages (parsed object links, sorted desc, no onclick)
+	listRes, err := h.Dispatch("zentao/messages/list", map[string]any{"connectionId": "conn-msg", "tab": "unread"}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("messages/list unread failed: %v", err)
+	}
+	listRaw, _ := json.Marshal(listRes)
+	listStr := string(listRaw)
+	if !strings.Contains(listStr, `"objectType":"story"`) || !strings.Contains(listStr, `"objectID":602`) ||
+		!strings.Contains(listStr, `"objectType":"task"`) || !strings.Contains(listStr, `"objectID":501`) ||
+		!strings.Contains(listStr, `"allCount":3`) || strings.Contains(listStr, "onclick") ||
+		strings.Index(listStr, "2026-12-28") > strings.Index(listStr, "2026-12-26") {
+		t.Fatalf("unexpected messages/list result: %s", listStr)
+	}
+
+	// 3. Empty PHP array handling on tab=all
+	emptyRes, err := h.Dispatch("zentao/messages/list", map[string]any{"connectionId": "conn-msg", "tab": "all"}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("messages/list empty failed: %v", err)
+	}
+	emptyRaw, _ := json.Marshal(emptyRes)
+	if !strings.Contains(string(emptyRaw), `"total":0`) || !strings.Contains(string(emptyRaw), `"groups":[]`) {
+		t.Fatalf("unexpected empty messages/list result: %s", emptyRaw)
+	}
+
+	// 4. Mark read / unread / delete
+	if _, err := h.Dispatch("zentao/messages/markRead", map[string]any{"connectionId": "conn-msg", "id": 101}, func(string, any) {}); err != nil {
+		t.Fatalf("markRead single failed: %v", err)
+	}
+	if _, err := h.Dispatch("zentao/messages/markRead", map[string]any{"connectionId": "conn-msg", "all": true}, func(string, any) {}); err != nil {
+		t.Fatalf("markRead all failed: %v", err)
+	}
+	if _, err := h.Dispatch("zentao/messages/markRead", map[string]any{"connectionId": "conn-msg", "id": 101, "unread": true}, func(string, any) {}); err != nil {
+		t.Fatalf("markUnread single failed: %v", err)
+	}
+	if _, err := h.Dispatch("zentao/messages/delete", map[string]any{"connectionId": "conn-msg", "scope": "allread"}, func(string, any) {}); err != nil {
+		t.Fatalf("delete allread failed: %v", err)
+	}
+	if _, err := h.Dispatch("zentao/messages/delete", map[string]any{"connectionId": "conn-msg", "scope": "single", "id": 101}, func(string, any) {}); err != nil {
+		t.Fatalf("delete single failed: %v", err)
+	}
+
+	if !sawUnreadCount || !sawDropmenu || !sawReadOne || !sawReadAll || !sawMarkUnread || !sawDelAllRead || !sawDelOne {
+		t.Fatalf("missing expected endpoint calls: count=%v drop=%v r1=%v rAll=%v un=%v delRead=%v del1=%v",
+			sawUnreadCount, sawDropmenu, sawReadOne, sawReadAll, sawMarkUnread, sawDelAllRead, sawDelOne)
+	}
+}

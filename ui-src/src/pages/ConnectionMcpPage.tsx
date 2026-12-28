@@ -19,6 +19,7 @@ const MCP_TOOLS: McpToolRow[] = [
   { toolset: 'my', name: 'my_profile', access: 'read', descZh: '当前登录用户信息及可见范围', descEn: 'Current user profile & scope' },
   { toolset: 'my', name: 'my_dashboard', access: 'read', descZh: '我的地盘统计与列表汇总', descEn: 'My Dashboard summary' },
   { toolset: 'my', name: 'my_assigned_items', access: 'read', descZh: '指派给我的任务/Bug/需求', descEn: 'Assigned tasks/bugs/stories' },
+  { toolset: 'my', name: 'my_dynamics', access: 'read', descZh: '按日期分组的个人动态时间线（适合写日报/周报）', descEn: 'Personal activity timeline grouped by date' },
   { toolset: 'my', name: 'list_todos', access: 'read', descZh: '查询我的待办列表', descEn: 'List personal todos' },
   { toolset: 'my', name: 'create_todo', access: 'write', descZh: '创建待办事项', descEn: 'Create a todo' },
   { toolset: 'my', name: 'update_todo', access: 'write', descZh: '编辑待办事项', descEn: 'Update a todo' },
@@ -118,7 +119,7 @@ export const ConnectionMcpPage: React.FC = () => {
 
       <Card
         bordered
-        title={locale === 'en' ? 'Exposed DBX MCP Tools (34)' : 'DBX MCP 暴露工具清单（共 34 个）'}
+        title={locale === 'en' ? 'Exposed DBX MCP Tools (35)' : 'DBX MCP 暴露工具清单（共 35 个）'}
         extra={<Input.Search allowClear style={{ width: 240 }} placeholder={t.search} onChange={(e) => setKeyword(e.target.value)} />}
       >
         <Alert

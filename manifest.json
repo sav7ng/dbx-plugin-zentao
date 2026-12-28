@@ -193,8 +193,8 @@
       "toolsets": [
         {
           "id": "my",
-          "title": "My Dashboard & Todos",
-          "description": "Current user profile, dashboard counts, assigned items, and todo CRUD/transitions."
+          "title": "My Dashboard, Dynamics & Messages",
+          "description": "Current user profile, dashboard counts, assigned items, activity dynamics, todos, and notification messages."
         },
         {
           "id": "products",
@@ -232,6 +232,9 @@
         "update_todo": { "toolset": "my", "access": "write" },
         "transition_todo": { "toolset": "my", "access": "write" },
         "delete_todo": { "toolset": "my", "access": "full" },
+        "list_messages": { "toolset": "my", "access": "read" },
+        "mark_messages_read": { "toolset": "my", "access": "write" },
+        "delete_messages": { "toolset": "my", "access": "full" },
         "list_products": { "toolset": "products", "access": "read" },
         "list_product_plans": { "toolset": "products", "access": "read" },
         "list_stories": { "toolset": "products", "access": "read" },
