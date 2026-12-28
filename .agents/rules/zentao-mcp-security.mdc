@@ -1,0 +1,14 @@
+---
+description: Security, minimal permissions, Secret Store isolation, and MCP guardrails.
+---
+
+# ZenTao MCP & Security Rules
+
+- NEVER hardcode internal IPs, hostnames, real usernames, passwords, tokens, cookies, or signing keys anywhere in source code, tests, docs, or configs.
+- Request only minimal DBX permissions in `manifest.json`: `host.workbench`, `host.events`, `host.storage`, `host.ai`. Do not add `host.network:*` for Sidecar traffic.
+- Store passwords, `api_token`, and `session_cookie` strictly with `binding: "password"` or `binding: "secret"`.
+- Redact secrets from all `stderr` logs, RPC errors, MCP tool results, and events.
+- Keep `manifest.json` `contributions[mcp].tools` strictly in sync with `backend/internal/mcp` tool names and `access` levels (`read`, `write`, `full`).
+- Set `"annotations": { "readOnlyHint": true }` ONLY on genuinely read-only tools. Mark `full` delete tools with `"destructiveHint": true`.
+- Never include `connectionId` or credential fields in MCP tool input schemas; DBX binds connections via `lifecycle`.
+- Tool input property names must match `^[a-zA-Z0-9_]+$` and stick to portable JSON Schema keywords.

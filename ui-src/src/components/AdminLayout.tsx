@@ -1,0 +1,364 @@
+import React, { useState } from 'react';
+import {
+  Alert,
+  Badge,
+  Breadcrumb,
+  Button,
+  Divider,
+  Flex,
+  Layout,
+  Menu,
+  Modal,
+  Space,
+  Switch,
+  Tag,
+  Tooltip,
+  Typography,
+  message,
+  theme,
+} from 'antd';
+import type { MenuProps } from 'antd';
+import {
+  ApiOutlined,
+  BugOutlined,
+  CheckSquareOutlined,
+  DashboardOutlined,
+  FileTextOutlined,
+  GithubOutlined,
+  HomeOutlined,
+  LockOutlined,
+  ProjectOutlined,
+  ReloadOutlined,
+  UnlockOutlined,
+} from '@ant-design/icons';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { openExternalUrl } from '../bridge/dbx';
+import { useWorkbench } from '../context/WorkbenchContext';
+import { SPACE } from '../theme/theme';
+
+const { Header, Sider, Content } = Layout;
+
+export const AdminLayout: React.FC = () => {
+  const [collapsed, setCollapsed] = useState(false);
+  const [spinning, setSpinning] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { token } = theme.useToken();
+  const {
+    t,
+    locale,
+    connectionName,
+    status,
+    writeMode,
+    setWriteMode,
+    triggerRefresh,
+  } = useWorkbench();
+
+  const pluginVersion = __PLUGIN_VERSION__;
+  const pluginSource = __PLUGIN_SOURCE__;
+  const repoLabel = pluginSource.replace(/^https?:\/\/github\.com\//i, '').replace(/\/$/, '') || pluginSource;
+
+  const handleOpenSource = async () => {
+    const result = await openExternalUrl(pluginSource);
+    if (result === 'copied') {
+      message.success(locale === 'en' ? `Copied: ${pluginSource}` : `已复制开源地址：${pluginSource}`);
+    } else if (result === 'failed') {
+      message.info(pluginSource);
+    }
+  };
+
+  const routeMeta: Record<string, { group: string; title: string }> = {
+    '/': { group: t.groupOverview, title: t.navMy },
+    '/stories': { group: t.groupWorkflow, title: t.navStories },
+    '/projects': { group: t.groupWorkflow, title: t.navProjects },
+    '/tasks': { group: t.groupWorkflow, title: t.navTasks },
+    '/bugs': { group: t.groupWorkflow, title: t.navBugs },
+    '/mcp': { group: t.groupSystem, title: t.navMcp },
+  };
+
+  const menuItems: MenuProps['items'] = [
+    {
+      type: 'group',
+      label: t.groupOverview,
+      children: [{ key: '/', icon: <DashboardOutlined />, label: t.navMy }],
+    },
+    {
+      type: 'group',
+      label: t.groupWorkflow,
+      children: [
+        { key: '/stories', icon: <FileTextOutlined />, label: t.navStories },
+        { key: '/projects', icon: <ProjectOutlined />, label: t.navProjects },
+        { key: '/tasks', icon: <CheckSquareOutlined />, label: t.navTasks },
+        { key: '/bugs', icon: <BugOutlined />, label: t.navBugs },
+      ],
+    },
+    {
+      type: 'group',
+      label: t.groupSystem,
+      children: [{ key: '/mcp', icon: <ApiOutlined />, label: t.navMcp }],
+    },
+  ];
+
+  const handleToggleWriteMode = (checked: boolean) => {
+    if (!checked) {
+      setWriteMode(false);
+      return;
+    }
+    Modal.confirm({
+      title: t.unlockTitle,
+      content: t.unlockContent,
+      okText: t.unlockConfirm,
+      cancelText: t.unlockCancel,
+      okButtonProps: { danger: true },
+      onOk: () => setWriteMode(true),
+    });
+  };
+
+  const handleRefresh = () => {
+    setSpinning(true);
+    triggerRefresh();
+    window.setTimeout(() => setSpinning(false), 450);
+  };
+
+  const selectedRoute = location.pathname === '/' ? '/' : `/${location.pathname.split('/')[1]}`;
+  const currentMeta = routeMeta[selectedRoute] || { group: t.appName, title: t.navMy };
+  const userLabel = status?.profile?.realname || status?.profile?.account || '';
+  const channelBadgeStatus = status?.restApiAvailable && status?.pageApiAvailable
+    ? 'success'
+    : status?.restApiAvailable || status?.pageApiAvailable
+      ? 'warning'
+      : 'error';
+
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      <Sider
+        collapsible
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        width={216}
+        theme="light"
+        style={{
+          background: 'var(--zt-bg-surface)',
+          borderRight: `1px solid ${token.colorBorderSecondary}`,
+          position: 'sticky',
+          top: 0,
+          height: '100vh',
+          overflow: 'hidden',
+          zIndex: 25,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 48px)' }}>
+          <Flex
+            align="center"
+            justify={collapsed ? 'center' : 'flex-start'}
+            gap={SPACE.xs}
+            onClick={() => navigate('/')}
+            style={{
+              height: 54,
+              flexShrink: 0,
+              padding: collapsed ? '0 12px' : '0 18px',
+              borderBottom: `1px solid ${token.colorBorderSecondary}`,
+              cursor: 'pointer',
+            }}
+          >
+            <svg viewBox="0 0 64 64" width="28" height="28" aria-label="ZenTao" style={{ flexShrink: 0 }}>
+              <defs>
+                <linearGradient id="zt-logo" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#1677ff" />
+                  <stop offset="100%" stopColor="#0ea5e9" />
+                </linearGradient>
+              </defs>
+              <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#zt-logo)" />
+              <rect x="14" y="15" width="36" height="8" rx="4" fill="#ffffff" />
+              <rect x="14" y="28" width="16" height="21" rx="4" fill="#ffffff" fillOpacity="0.88" />
+              <rect x="34" y="28" width="16" height="10" rx="4" fill="#bae6fd" />
+              <path d="M36 45.5l4 3.5 8-8" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            </svg>
+            {!collapsed && (
+              <div style={{ lineHeight: 1.2, overflow: 'hidden' }}>
+                <Typography.Text strong style={{ display: 'block', fontSize: 13 }}>
+                  {t.appName}
+                </Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                  {t.appSubtitle}
+                </Typography.Text>
+              </div>
+            )}
+          </Flex>
+          <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
+            <Menu
+              mode="inline"
+              selectedKeys={[selectedRoute]}
+              items={menuItems}
+              onClick={({ key }) => navigate(key)}
+              style={{ borderRight: 0, marginTop: SPACE.xs, background: 'transparent' }}
+            />
+          </div>
+          <div
+            style={{
+              flexShrink: 0,
+              borderTop: '1px solid var(--zt-border-subtle)',
+              padding: collapsed ? '10px 6px' : '10px 16px',
+            }}
+          >
+            <Tooltip
+              placement={collapsed ? 'right' : 'top'}
+              title={`v${pluginVersion} · ${pluginSource}`}
+            >
+              {collapsed ? (
+                <button
+                  type="button"
+                  onClick={() => void handleOpenSource()}
+                  aria-label={pluginSource}
+                  style={{
+                    width: '100%',
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    padding: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 2,
+                    color: 'var(--zt-text-tertiary)',
+                    fontSize: 10,
+                    lineHeight: 1.2,
+                  }}
+                >
+                  <GithubOutlined style={{ fontSize: 14, color: 'var(--zt-text-secondary)' }} />
+                  <span className="tabular-nums">{`v${pluginVersion}`}</span>
+                </button>
+              ) : (
+                <Flex vertical gap={3}>
+                  <Flex align="center" justify="space-between">
+                    <Typography.Text
+                      className="tabular-nums"
+                      style={{ fontSize: 11, color: 'var(--zt-text-tertiary)' }}
+                    >
+                      {`v${pluginVersion}`}
+                    </Typography.Text>
+                    <Typography.Text style={{ fontSize: 11, color: 'var(--zt-text-tertiary)' }}>
+                      MIT
+                    </Typography.Text>
+                  </Flex>
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenSource()}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      cursor: 'pointer',
+                      padding: 0,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      color: 'var(--zt-text-secondary)',
+                      fontSize: 11,
+                      lineHeight: 1.3,
+                      textAlign: 'left',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <GithubOutlined style={{ flexShrink: 0, fontSize: 12 }} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {repoLabel}
+                    </span>
+                  </button>
+                </Flex>
+              )}
+            </Tooltip>
+          </div>
+        </div>
+      </Sider>
+
+      <Layout style={{ background: token.colorBgLayout, minWidth: 0 }}>
+        <Header
+          style={{
+            height: 54,
+            lineHeight: 'normal',
+            padding: '0 24px',
+            background: 'var(--zt-header-bg)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)',
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            position: 'sticky',
+            top: 0,
+            zIndex: 20,
+            display: 'flex',
+            alignItems: 'center',
+          }}
+        >
+          <Flex align="center" justify="space-between" gap={SPACE.sm} style={{ width: '100%' }}>
+            <Flex align="center" gap={SPACE.xs} style={{ minWidth: 0, flex: 1 }}>
+              <Breadcrumb
+                style={{ fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+                items={[
+                  { title: <a onClick={() => navigate('/')}><HomeOutlined /></a> },
+                  { title: currentMeta.group },
+                  { title: currentMeta.title },
+                ]}
+              />
+              <Divider type="vertical" style={{ margin: 0, flexShrink: 0 }} />
+              <span
+                className="mono-text"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '3px 10px',
+                  borderRadius: 6,
+                  background: 'var(--zt-bg-subcard)',
+                  border: '1px solid var(--zt-border-subtle)',
+                  fontSize: 12,
+                  color: 'var(--zt-text-secondary)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  minWidth: 0,
+                }}
+              >
+                <Badge status={channelBadgeStatus} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {connectionName}{userLabel ? ` · ${userLabel}` : ''}
+                </span>
+              </span>
+            </Flex>
+
+            <Space size={SPACE.xs} style={{ flexShrink: 0 }}>
+              <Tag
+                color={writeMode ? 'warning' : 'default'}
+                icon={writeMode ? <UnlockOutlined /> : <LockOutlined />}
+                style={{ margin: 0, borderRadius: 999, paddingInline: 10 }}
+              >
+                {writeMode ? t.writeUnlocked : t.readOnly}
+              </Tag>
+              <Switch
+                checked={writeMode}
+                onChange={handleToggleWriteMode}
+                checkedChildren={t.switchWritable}
+                unCheckedChildren={t.switchReadOnly}
+              />
+              <Divider type="vertical" style={{ margin: '0 2px' }} />
+              <Tooltip title={t.refresh}>
+                <Button icon={<ReloadOutlined spin={spinning} />} onClick={handleRefresh}>
+                  {t.refresh}
+                </Button>
+              </Tooltip>
+            </Space>
+          </Flex>
+        </Header>
+
+        <Content style={{ padding: '20px 24px 28px' }}>
+          <div style={{ maxWidth: 1440, margin: '0 auto' }}>
+            <div className={`zt-banner-collapse ${writeMode ? 'zt-banner-collapse--open' : ''}`}>
+              <div className="zt-banner-collapse-inner">
+                <Alert type="warning" showIcon message={t.writeBanner} />
+              </div>
+            </div>
+            <Outlet />
+          </div>
+        </Content>
+      </Layout>
+    </Layout>
+  );
+};

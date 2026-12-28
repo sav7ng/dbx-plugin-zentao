@@ -1,0 +1,47 @@
+import React, { useMemo } from 'react';
+import { App as AntdApp, ConfigProvider } from 'antd';
+import enUS from 'antd/locale/en_US';
+import zhCN from 'antd/locale/zh_CN';
+import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AdminLayout } from './components/AdminLayout';
+import { WorkbenchProvider, useWorkbench } from './context/WorkbenchContext';
+import { BugsPage } from './pages/BugsPage';
+import { ConnectionMcpPage } from './pages/ConnectionMcpPage';
+import { MyDashboardPage } from './pages/MyDashboardPage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { StoriesPage } from './pages/StoriesPage';
+import { TasksPage } from './pages/TasksPage';
+import { buildAdminTheme } from './theme/theme';
+
+const ThemedShell: React.FC = () => {
+  const { locale, isDark, themeTokens } = useWorkbench();
+  const antdTheme = useMemo(() => buildAdminTheme(isDark, themeTokens), [isDark, themeTokens]);
+
+  return (
+    <ConfigProvider locale={locale === 'en' ? enUS : zhCN} theme={antdTheme}>
+      <AntdApp>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<AdminLayout />}>
+              <Route path="/" element={<MyDashboardPage />} />
+              <Route path="/stories" element={<StoriesPage />} />
+              <Route path="/projects" element={<ProjectsPage />} />
+              <Route path="/tasks" element={<TasksPage />} />
+              <Route path="/bugs" element={<BugsPage />} />
+              <Route path="/mcp" element={<ConnectionMcpPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>
+    </ConfigProvider>
+  );
+};
+
+export const App: React.FC = () => (
+  <WorkbenchProvider>
+    <ThemedShell />
+  </WorkbenchProvider>
+);
+
+export default App;

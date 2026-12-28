@@ -1,0 +1,28 @@
+# DBX dev host & build outputs
+.dbx-dev/
+dist/
+bin/
+ui/
+*.dbxp
+*.artifact.json
+release-candidates.json
+.dbx-repository-signing-key.env
+
+# Node / Frontend
+ui-src/node_modules/
+ui-src/.vite/
+node_modules/
+npm-debug.log*
+pnpm-debug.log*
+
+# Go
+backend/dbx-zentao
+backend/dbx-zentao.exe
+coverage.*
+*.out
+
+# OS & Editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

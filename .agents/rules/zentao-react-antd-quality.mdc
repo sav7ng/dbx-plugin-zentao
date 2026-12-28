@@ -1,0 +1,14 @@
+---
+description: React 18 + Ant Design 5 (abcy style) UI rules inside the DBX sandbox iframe.
+---
+
+# ZenTao React & Ant Design Quality
+
+- Follow the `abcy/admin` Ant Design 5 design language in light mode (`#1677ff` primary, `#f8fafc` canvas, `#ffffff` surface, Slate text hierarchy, 8/12px radii, flat buttons, `tabular-nums`, sticky frosted header, collapsible sidebar, read-only/write-mode safety switch).
+- Support live DBX dark/light theme switching via `window.dbxPlugin.theme` and the `dbx-plugin-env` event, mapping DBX CSS custom properties (`--color-*`).
+- Support live `zh-CN` / `en` localization via `window.dbxPlugin.locale` and `dbx-plugin-env`.
+- Always use `MemoryRouter` (never `BrowserRouter`).
+- Configure Vite with `base: "./"` and `outDir: "../ui"`, bundle all assets locally, and never load external CDN scripts/fonts.
+- Never call native `alert()`, `confirm()`, or `prompt()`; use Ant Design `Modal`, `Popconfirm`, or `message`.
+- Render ZenTao HTML fields (story spec/verify, bug steps, task desc) exclusively through `SafeHtml`.
+- Print `DBX_UI_BUILD_SUCCESS` on its own stdout line only after a clean Vite build succeeds.

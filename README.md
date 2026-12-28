@@ -1,0 +1,143 @@
+<p align="center">
+    <a href="https://github.com/sav7ng/dbx-plugin-zentao" target="_blank" rel="noopener noreferrer">
+        <img width="96" src="./assets/plugin.svg" alt="dbx-plugin-zentao logo" />
+    </a>
+</p>
+
+<p align="center"><b>dbx-plugin-zentao</b>，面向禅道开源版 20.4+ 的 DBX 控制面板与 MCP 桥接插件。</p>
+<p align="center">
+<a href="https://github.com/sav7ng/dbx-plugin-zentao/releases"><img alt="GitHub release" src="https://img.shields.io/github/release/sav7ng/dbx-plugin-zentao.svg?style=flat-square&include_prereleases" /></a>
+<a href="https://github.com/sav7ng/dbx-plugin-zentao/commits"><img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/sav7ng/dbx-plugin-zentao.svg?style=flat-square" /></a>
+<a href="https://github.com/sav7ng/dbx-plugin-zentao/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/sav7ng/dbx-plugin-zentao/ci.yml?branch=main&style=flat-square" /></a>
+<a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/sav7ng/dbx-plugin-zentao.svg?style=flat-square" /></a>
+<img alt="ZenTao 20.4+" src="https://img.shields.io/badge/ZenTao-20.4%2B-1677ff?style=flat-square" />
+<img alt="MCP 34 Tools" src="https://img.shields.io/badge/MCP-34%20Tools-0ea5e9?style=flat-square" />
+<br />
+<a href="https://dbxio.com">DBX 官网</a> ·
+<a href="https://github.com/t8y2/dbx-store">DBX 插件商店</a> ·
+<a href="https://github.com/sav7ng/dbx-plugin-zentao/releases">Releases</a> ·
+<a href="https://github.com/sav7ng/dbx-plugin-zentao/issues">提交反馈</a>
+</p>
+
+---
+
+## dbx-plugin-zentao 是什么？
+
+`dbx-plugin-zentao` 是一款专为 [DBX](https://dbxio.com) 打造的开源禅道原生插件，通过 **Go Native Sidecar 双通道适配器** 同时对接禅道 **RESTful API v1** 与 **内置页面 JSON 接口**。无需离开 DBX，即可在可视化控制面板中完成日常研发协作，并通过 **DBX MCP Server** 将禅道能力安全暴露给 Claude Code、Cursor、Windsurf 等外部 AI 客户端与 DBX 内置 AI 助手。
+
+- **Plugin ID**：`io.github.sav7ng.zentao`
+- **External MCP Prefix**：`dbx_zentao__*`
+- **Publisher**：`sav7ng`
+
+## 快速开始
+
+### 1. 安装插件
+
+从 **DBX 插件中心** 安装正式签名版本，或前往 [GitHub Releases](https://github.com/sav7ng/dbx-plugin-zentao/releases) 下载对应平台与架构的 `.dbxp` 安装包：
+
+| 平台 | 安装包目标 |
+| :--- | :--- |
+| Windows x64 | `windows-x64` |
+| macOS Apple Silicon | `darwin-arm64` |
+| macOS Intel | `darwin-x64` |
+| Linux x64 | `linux-x64` |
+| Linux ARM64 | `linux-arm64` |
+
+**导入本地未签名开发包时，请先在 DBX 插件中心开启「允许安装未签名开发包」。请务必选择与当前操作系统匹配的 `.dbxp` 包，避免跨平台二进制无法启动。**
+
+### 2. 配置禅道连接
+
+在 DBX 侧边栏新建 **禅道（ZenTao）** 连接：
+
+- **主机或 URL**：填写主机名/IP，或直接粘贴完整的禅道地址（支持点击「自动探测禅道路径」自动识别 `/` 与 `/zentao`）。
+- **账号 / 密码**：推荐使用，Sidecar 会自动换取 REST v1 `Token` 并复用建立 `zentaosid` 页面会话；所有凭据均加密托管在 DBX Secret Store 中。
+- **REST API Token（可选）**：适用于已签发 `/api.php/v1` Token 的场景。
+- **浏览器会话 Cookie（可选）**：适用于启用了 SSO 或验证码的企业禅道实例，粘贴已登录 Cookie 即可复用内置页面 JSON 接口。
+
+### 3. 接入外部 AI（MCP）
+
+在 DBX **设置 → MCP → 能力** 中找到 `ZenTao` 插件，按需勾选工具组并授权 `read` / `write` / `full` 权限后，外部 AI 客户端即可通过 DBX MCP 直接调用 `dbx_zentao__*` 工具：
+
+- 查询概览：`dbx_zentao__my_dashboard`、`dbx_zentao__my_assigned_items`、`dbx_zentao__list_todos`
+- 研发查询：`dbx_zentao__list_products`、`dbx_zentao__list_stories`、`dbx_zentao__list_tasks`、`dbx_zentao__list_bugs`
+- 流转与工时：`dbx_zentao__transition_task`、`dbx_zentao__record_task_workhour`、`dbx_zentao__transition_bug`
+
+## 核心功能
+
+**控制面板（Workbench）**：基于 React 18 + Ant Design 5 构建，运行在 DBX 沙箱工作台中
+
+- [x] **我的地盘**：默认选中「指派给我的任务」，支持待办（Todo）增删改与状态流转，直观查看指派给我的任务、Bug 与需求计数
+- [x] **研发主流程**：覆盖产品与需求、项目与执行（支持一键下钻任务）、任务管理与工时登记（`recordWorkhour`）、Bug 跟踪（确认 / 指派 / 解决 / 关闭 / 激活）及操作历史
+- [x] **高效列表体验**：所有主流程列表默认按当前登录账号筛选，全部数据表支持点击表头列排序，并保留一键清空与姓名/账号模糊搜索
+- [x] **安全与主题适配**：默认处于只读保护模式（顶部开关解锁编辑），自适应 DBX 浅色/深色主题与 `zh-CN` / `en` 双语，左下角显示版本号与开源仓库入口
+
+**MCP 能力（6 Toolsets · 34 Tools）**：严格按最小权限分级，凭据永不经过模型
+
+- [x] **只读（`read` · 17 个）**：标记 `readOnlyHint: true`，涵盖个人、产品、项目、执行、任务、Bug、用户与版本查询
+- [x] **读写流转（`write` · 13 个）**：支持创建、编辑、指派、状态流转、备注与任务工时登记
+- [x] **高危删除（`full` · 4 个）**：标记 `destructiveHint: true`，默认受 DBX 高危权限管控
+
+| Toolset | 说明 | 工具数量 |
+| :--- | :--- | :---: |
+| `my` | 我的地盘、指派给我与待办 CRUD/流转 | 8 |
+| `products` | 产品、产品计划与需求全流程 | 8 |
+| `projects` | 项目与执行（迭代/阶段）查询 | 3 |
+| `tasks` | 任务 CRUD、状态流转与 `recordWorkhour` 工时登记 | 7 |
+| `bugs` | Bug CRUD 与 `confirm` / 解决 / 关闭 / 激活 | 6 |
+| `users` | 团队用户目录与项目/执行版本查询 | 2 |
+
+**禅道 20.4 双通道与安全架构**：零硬编码内网地址与凭据
+
+- [x] **REST v1 + 内置 JSON 双通道**：自动按位置保序编码禅道 GET 路由参数，正确解包双层 JSON 响应并兼容 20.4 异构字段
+- [x] **会话稳健与降级**：优先复用 REST Token 作为 `zentaosid`，遇 `401`/登录页自动续期重登；非管理员账号自动从内置 JSON 提取团队用户列表；仅开放 REST v1 时优雅降级并提示诊断信息
+- [x] **沙箱与脱敏**：前端采用 `MemoryRouter` 与相对资源路径 `base: "./"`，禅道富文本经 `SafeHtml` 清洗，日志仅输出至 `stderr` 且自动脱敏
+
+## 本地开发与打包
+
+```bash
+# 1. OpenSpec 规范校验
+openspec validate --specs --strict
+
+# 2. Go Sidecar 单元测试与静态检查
+cd backend && go test -v -race ./... && go vet ./...
+
+# 3. 安装并构建 React 工作台（输出到 ui/ 并打印 DBX_UI_BUILD_SUCCESS）
+pnpm --dir ui-src install
+pnpm --dir ui-src run build
+
+# 4. 启动 DBX Dev-Host 本地调试
+npx @dbx-app/plugin-cli dev --path . --port 5190
+
+# 5. 打包当前平台的未签名候选 .dbxp 包
+npx @dbx-app/plugin-cli package .
+
+# 6. 在 macOS/Linux 上交叉打包 Windows x64 本地测试包
+node scripts/package-target.mjs --target windows-x64
+```
+
+**说明：`@dbx-app/plugin-cli package .` 仅构建当前宿主机平台包；正式提交 DBX Store 时通过 `.github/workflows/plugin-release.yml` 在各原生 OS Runner 上分别构建。**
+
+## 生态与相关资源
+
+- **DBX 宿主仓库**：[t8y2/dbx](https://github.com/t8y2/dbx)
+- **DBX 官方插件商店**：[t8y2/dbx-store](https://github.com/t8y2/dbx-store)
+- **DBX 插件开发文档**：<https://dbxio.com/cn/docs/plugin-development>
+- **禅道 REST API 文档**：<https://www.zentao.net/book/api/1397.html>
+- **项目研发规范**：内置 `zentao-plugin-workflow` 自定义 OpenSpec 工作流（位于 `openspec/` 与 `.agents/`），用于规范化需求、设计、MCP 安全审计与发布验收
+
+## 许可证
+
+[![license](https://img.shields.io/github/license/sav7ng/dbx-plugin-zentao.svg?style=flat-square)](./LICENSE)
+
+`dbx-plugin-zentao` 使用 [MIT](./LICENSE) 协议开源，请遵守开源协议。
+
+## 贡献
+
+欢迎通过 [Issues](https://github.com/sav7ng/dbx-plugin-zentao/issues) 反馈问题或提交 Pull Request。提交改动前请确保以下校验全部通过：
+
+1. `openspec validate --specs --strict`
+2. `cd backend && go test -v -race ./... && go vet ./...`
+3. `pnpm --dir ui-src run build`
+4. 遵循 `.agents/rules/` 中的架构与安全规范，严禁提交任何内网 IP、真实账号、Token 或 Cookie
+
+<a href="https://github.com/sav7ng/dbx-plugin-zentao/graphs/contributors"><img src="https://contrib.rocks/image?repo=sav7ng/dbx-plugin-zentao" alt="Contributors" /></a>

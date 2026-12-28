@@ -1,0 +1,16 @@
+---
+description: dbx-plugin-zentao architecture boundaries for Go Sidecar, ZenTao Dual-API, MCP, and React Workbench.
+---
+
+# ZenTao Plugin Architecture
+
+- All HTTP communication with ZenTao MUST happen inside the Go Sidecar (`backend/internal/zentao/`). The sandboxed React UI never calls ZenTao directly and never sees credentials, tokens, or cookies.
+- Maintain a clear layer split in `backend/`:
+  - `main.go`: entrypoint, version handshake (`metadata.ID`/`metadata.Version` must match `manifest.json`).
+  - `internal/zentao`: Dual-API client (RESTful v1 `/api.php/v1/*` + Built-in JSON Page API `/index.php?m=...&t=json`), flex decoders, auth/retry.
+  - `internal/service`: domain orchestration, local filtering/pagination, REST-only graceful degradation.
+  - `internal/mcp`: 34 MCP tools across 6 toolsets (`mcp/tools` describes only; `mcp/call` executes with lifecycle session caching).
+  - `internal/plugin`: JSON-RPC routing and `connection/test|connect|disconnect|action`.
+- Use `runtime.host`/`runtime.port` when provided by DBX lifecycle so SSH/proxy tunnels work transparently.
+- Always normalize `metadata.Capabilities` to a non-nil slice (`[]string{"connections", "events"}`).
+- Sidecar `stdout` MUST carry only JSON-RPC 2.0 protocol lines; write all logs to `stderr`.

@@ -1,0 +1,319 @@
+{
+  "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
+  "manifest_version": 1,
+  "id": "io.github.sav7ng.zentao",
+  "name": "ZenTao",
+  "icon": "assets/plugin.svg",
+  "version": "0.1.0",
+  "publisher": "sav7ng",
+  "description": "ZenTao Open Source 20.4+ console and MCP bridge inside DBX: My Dashboard, Todos, Products, Stories, Projects, Executions, Tasks with workhour logging, and Bugs.",
+  "source": "https://github.com/sav7ng/dbx-plugin-zentao",
+  "homepage": "https://github.com/sav7ng/dbx-plugin-zentao",
+  "engines": {
+    "dbx": ">=0.6.0",
+    "host_api": "^1.0"
+  },
+  "permissions": [
+    "host.workbench",
+    "host.events",
+    "host.storage",
+    "host.ai",
+    "host.openUrl:https://github.com"
+  ],
+  "entrypoints": {
+    "backend": {
+      "protocol_versions": [1],
+      "transport": "stdio-jsonl",
+      "executable": "bin/dbx-zentao"
+    },
+    "ui": {
+      "root": "ui",
+      "entry": "ui/index.html"
+    }
+  },
+  "contributions": [
+    {
+      "type": "connection-provider",
+      "id": "io.github.sav7ng.zentao.connection",
+      "label": "ZenTao",
+      "icon": "assets/connection.svg",
+      "database_type": "zentao",
+      "description": "Connect to a ZenTao Open Source 20.4 (16.5-20.x compatible) instance via RESTful API v1 and built-in JSON endpoints.",
+      "fields": [
+        {
+          "key": "display_name",
+          "label": "Connection name",
+          "type": "text",
+          "default": "ZenTao",
+          "binding": "name",
+          "required": true
+        },
+        {
+          "key": "host",
+          "label": "Host or URL",
+          "type": "text",
+          "placeholder": "127.0.0.1 or https://zentao.example.com",
+          "description": "Hostname/IP, or paste the full ZenTao base URL.",
+          "binding": "host",
+          "required": true
+        },
+        {
+          "key": "port",
+          "label": "Port",
+          "type": "number",
+          "default": 80,
+          "binding": "port",
+          "required": true
+        },
+        {
+          "key": "scheme",
+          "label": "Protocol",
+          "type": "select",
+          "default": "http",
+          "binding": "config",
+          "options": [
+            { "label": "http", "value": "http" },
+            { "label": "https", "value": "https" }
+          ]
+        },
+        {
+          "key": "context_path",
+          "label": "Context path",
+          "type": "text",
+          "default": "/",
+          "placeholder": "/ or /zentao",
+          "description": "Sub-path where ZenTao is deployed. Use / for root deployment.",
+          "binding": "config"
+        },
+        {
+          "key": "username",
+          "label": "Account",
+          "type": "text",
+          "binding": "username",
+          "required": true
+        },
+        {
+          "key": "password",
+          "label": "Password",
+          "type": "password",
+          "description": "Stored in DBX Secret Store; never exposed to the workbench UI.",
+          "binding": "password",
+          "required": false
+        },
+        {
+          "key": "api_token",
+          "label": "REST API token (optional)",
+          "type": "password",
+          "description": "Optional pre-issued /api.php/v1 token. Leave empty to exchange with account/password automatically.",
+          "binding": "secret",
+          "required": false
+        },
+        {
+          "key": "session_cookie",
+          "label": "Browser session cookie (optional)",
+          "type": "password",
+          "description": "Optional Cookie header for SSO-protected ZenTao deployments so built-in JSON actions reuse your browser session.",
+          "binding": "secret",
+          "required": false
+        },
+        {
+          "key": "connect_timeout_secs",
+          "label": "Timeout (seconds)",
+          "type": "number",
+          "default": 15,
+          "binding": "config"
+        },
+        {
+          "key": "skip_tls_verify",
+          "label": "Skip TLS verification",
+          "type": "boolean",
+          "default": false,
+          "description": "Accept self-signed certificates on HTTPS ZenTao instances.",
+          "binding": "config",
+          "visible_when": {
+            "field": "scheme",
+            "one_of": ["https"]
+          }
+        }
+      ],
+      "workbench": "io.github.sav7ng.zentao.workbench",
+      "capabilities": ["test", "connect", "disconnect"],
+      "actions": [
+        {
+          "id": "detect-endpoint",
+          "label": "Detect ZenTao path",
+          "description": "Probes common ZenTao paths (/ and /zentao) for REST v1 and built-in JSON APIs and fills in scheme/context path.",
+          "variant": "outline",
+          "requires_valid_form": false,
+          "timeout_ms": 30000
+        }
+      ]
+    },
+    {
+      "type": "workbench",
+      "id": "io.github.sav7ng.zentao.workbench",
+      "label": "ZenTao Console",
+      "icon": "assets/plugin.svg",
+      "description": "Manage My Dashboard, Todos, Products, Stories, Projects, Executions, Tasks, Workhours, and Bugs in ZenTao.",
+      "ai": {
+        "recommendations": [
+          {
+            "id": "my-summary",
+            "label": "Summarize my assigned tasks and bugs",
+            "prompt": "Fetch my ZenTao dashboard and assigned tasks, bugs, and stories, then summarize priorities, overdue risks, and what I should do first today.",
+            "order": 10
+          },
+          {
+            "id": "sprint-risks",
+            "label": "Review sprint blocker risks",
+            "prompt": "List active ZenTao projects and executions, inspect key tasks, and highlight blocked, overdue, or overloaded items.",
+            "order": 20
+          },
+          {
+            "id": "critical-bugs",
+            "label": "Triage high-severity bugs",
+            "prompt": "List products and inspect active severity 1-2 bugs, then group them by assignee and suggest triage order.",
+            "order": 30
+          },
+          {
+            "id": "daily-standup",
+            "label": "Draft daily standup notes",
+            "prompt": "Based on my ZenTao todos, tasks, and bugs, draft a concise daily standup update: done/in-progress, next actions, and blockers.",
+            "order": 40
+          }
+        ]
+      }
+    },
+    {
+      "type": "mcp",
+      "id": "io.github.sav7ng.zentao.mcp",
+      "description": "Expose ZenTao 20.4+ main workflow and My Dashboard operations to built-in and external MCP clients.",
+      "ai_tools": true,
+      "external_tools": true,
+      "toolsets": [
+        {
+          "id": "my",
+          "title": "My Dashboard & Todos",
+          "description": "Current user profile, dashboard counts, assigned items, and todo CRUD/transitions."
+        },
+        {
+          "id": "products",
+          "title": "Products & Stories",
+          "description": "Products, product plans, and story query, creation, updates, transitions, and deletion."
+        },
+        {
+          "id": "projects",
+          "title": "Projects & Executions",
+          "description": "Projects, executions (iterations/stages), and execution details."
+        },
+        {
+          "id": "tasks",
+          "title": "Tasks & Workhours",
+          "description": "Task query, CRUD, state transitions, and workhour logging (recordWorkhour)."
+        },
+        {
+          "id": "bugs",
+          "title": "Bug Tracking",
+          "description": "Bug query, CRUD, confirm, assign, resolve, close, activate, and deletion."
+        },
+        {
+          "id": "users",
+          "title": "Users & Builds",
+          "description": "Team user directory and project/execution build lookup."
+        }
+      ],
+      "tools": {
+        "my_profile": { "toolset": "my", "access": "read" },
+        "my_dashboard": { "toolset": "my", "access": "read" },
+        "my_assigned_items": { "toolset": "my", "access": "read" },
+        "my_dynamics": { "toolset": "my", "access": "read" },
+        "list_todos": { "toolset": "my", "access": "read" },
+        "create_todo": { "toolset": "my", "access": "write" },
+        "update_todo": { "toolset": "my", "access": "write" },
+        "transition_todo": { "toolset": "my", "access": "write" },
+        "delete_todo": { "toolset": "my", "access": "full" },
+        "list_products": { "toolset": "products", "access": "read" },
+        "list_product_plans": { "toolset": "products", "access": "read" },
+        "list_stories": { "toolset": "products", "access": "read" },
+        "get_story": { "toolset": "products", "access": "read" },
+        "create_story": { "toolset": "products", "access": "write" },
+        "update_story": { "toolset": "products", "access": "write" },
+        "transition_story": { "toolset": "products", "access": "write" },
+        "delete_story": { "toolset": "products", "access": "full" },
+        "list_projects": { "toolset": "projects", "access": "read" },
+        "list_executions": { "toolset": "projects", "access": "read" },
+        "get_execution": { "toolset": "projects", "access": "read" },
+        "list_tasks": { "toolset": "tasks", "access": "read" },
+        "get_task": { "toolset": "tasks", "access": "read" },
+        "create_task": { "toolset": "tasks", "access": "write" },
+        "update_task": { "toolset": "tasks", "access": "write" },
+        "transition_task": { "toolset": "tasks", "access": "write" },
+        "record_task_workhour": { "toolset": "tasks", "access": "write" },
+        "delete_task": { "toolset": "tasks", "access": "full" },
+        "list_bugs": { "toolset": "bugs", "access": "read" },
+        "get_bug": { "toolset": "bugs", "access": "read" },
+        "create_bug": { "toolset": "bugs", "access": "write" },
+        "update_bug": { "toolset": "bugs", "access": "write" },
+        "transition_bug": { "toolset": "bugs", "access": "write" },
+        "delete_bug": { "toolset": "bugs", "access": "full" },
+        "list_users": { "toolset": "users", "access": "read" },
+        "list_builds": { "toolset": "users", "access": "read" }
+      }
+    }
+  ],
+  "localizations": {
+    "zh-CN": {
+      "name": "禅道（ZenTao）",
+      "description": "在 DBX 内管理禅道开源版 20.4+ 并通过 MCP 暴露主流程工具：我的地盘、待办、产品与需求、项目与执行、任务与工时登记、Bug 跟踪与用户/版本查询。",
+      "contributions": {
+        "io.github.sav7ng.zentao.connection": {
+          "label": "禅道（ZenTao）",
+          "description": "通过 RESTful API v1 与内置页面 JSON 接口连接禅道开源版 20.4（兼容 16.5–20.x）。",
+          "fields": {
+            "display_name": { "label": "连接名称" },
+            "host": {
+              "label": "主机或 URL",
+              "placeholder": "127.0.0.1 或 https://zentao.example.com",
+              "description": "填写主机名/IP，或直接粘贴完整的禅道根地址。"
+            },
+            "port": { "label": "端口" },
+            "scheme": { "label": "协议" },
+            "context_path": {
+              "label": "上下文路径",
+              "placeholder": "/ 或 /zentao",
+              "description": "禅道部署的子路径；部署在根路径时填写 /。"
+            },
+            "username": { "label": "账号" },
+            "password": {
+              "label": "密码",
+              "description": "保存在 DBX 密钥库中，不会暴露给工作台前端。"
+            },
+            "api_token": {
+              "label": "REST API Token（可选）",
+              "description": "可选填写已签发的 /api.php/v1 Token；留空则自动使用账号密码换取并续期。"
+            },
+            "session_cookie": {
+              "label": "浏览器会话 Cookie（可选）",
+              "description": "可选用于 SSO/验证码保护的禅道实例，粘贴已登录 Cookie 即可复用内置页面 JSON 接口。"
+            },
+            "connect_timeout_secs": { "label": "超时时间（秒）" },
+            "skip_tls_verify": {
+              "label": "跳过 TLS 校验",
+              "description": "HTTPS 禅道使用自签名证书时勾选。"
+            }
+          },
+          "actions": {
+            "detect-endpoint": {
+              "label": "自动探测禅道路径",
+              "description": "自动探测 / 与 /zentao 路径上的 REST v1 与内置 JSON 接口并回填协议和上下文路径。"
+            }
+          }
+        },
+        "io.github.sav7ng.zentao.workbench": {
+          "label": "禅道控制台",
+          "description": "管理我的地盘、待办、产品与需求、项目与执行、任务与工时及 Bug。"
+        }
+      }
+    }
+  }
+}

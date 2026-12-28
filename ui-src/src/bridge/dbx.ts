@@ -1,0 +1,120 @@
+export interface DBXThemePayload {
+  appearance: 'light' | 'dark';
+  tokens?: Record<string, string>;
+}
+
+interface DBXStorage {
+  get(key: string): Promise<unknown>;
+  set(key: string, value: unknown): Promise<void>;
+  remove?(key: string): Promise<void>;
+}
+
+interface DBXPluginAPI {
+  ready: Promise<void>;
+  context?: Record<string, unknown>;
+  locale?: string;
+  theme?: DBXThemePayload;
+  capabilities?: Record<string, boolean>;
+  storage?: DBXStorage;
+  openUrl?: (url: string) => Promise<{ opened: boolean }>;
+  clipboard?: { writeText?: (text: string) => Promise<void> };
+  onContext?: (fn: (ctx: Record<string, unknown>) => void) => () => void;
+  onEvent?: (fn: (event: unknown) => void) => () => void;
+  invoke: <T = unknown>(method: string, params?: Record<string, unknown>, opts?: { timeoutMs?: number }) => Promise<T>;
+}
+
+declare global {
+  interface Window {
+    dbxPlugin?: DBXPluginAPI;
+  }
+}
+
+export function getBridge(): DBXPluginAPI | undefined {
+  return window.dbxPlugin;
+}
+
+export async function waitForHost(): Promise<{
+  context: Record<string, unknown>;
+  locale: string;
+  theme: DBXThemePayload;
+}> {
+  const bridge = getBridge();
+  if (!bridge) {
+    return {
+      context: {},
+      locale: 'zh-CN',
+      theme: { appearance: 'light' },
+    };
+  }
+  await bridge.ready;
+  return {
+    context: bridge.context || {},
+    locale: bridge.locale || 'zh-CN',
+    theme: bridge.theme || { appearance: 'light' },
+  };
+}
+
+export async function invokeRPC<T = unknown>(
+  method: string,
+  params: Record<string, unknown> = {},
+  timeoutMs = 30000,
+): Promise<T> {
+  const bridge = getBridge();
+  if (!bridge) {
+    throw new Error('DBX Host bridge (window.dbxPlugin) is not available.');
+  }
+  return bridge.invoke<T>(method, params, { timeoutMs });
+}
+
+export async function storageGet<T = string>(key: string): Promise<T | null> {
+  try {
+    const bridge = getBridge();
+    if (bridge?.capabilities?.storage && bridge.storage) {
+      const value = await bridge.storage.get(key);
+      return (value as T) ?? null;
+    }
+    const raw = window.localStorage.getItem(`zt:${key}`);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function storageSet(key: string, value: unknown): Promise<void> {
+  try {
+    const bridge = getBridge();
+    if (bridge?.capabilities?.storage && bridge.storage) {
+      await bridge.storage.set(key, value);
+      return;
+    }
+    window.localStorage.setItem(`zt:${key}`, JSON.stringify(value));
+  } catch {
+    // Ignore persistence failures gracefully inside sandbox.
+  }
+}
+
+export async function openExternalUrl(url: string): Promise<'opened' | 'copied' | 'failed'> {
+  const bridge = getBridge();
+  if (bridge?.capabilities?.openUrl && bridge.openUrl) {
+    try {
+      const res = await bridge.openUrl(url);
+      if (res?.opened) return 'opened';
+      return 'failed';
+    } catch {
+      // Fall through to clipboard copy.
+    }
+  }
+  try {
+    if (bridge?.clipboard?.writeText) {
+      await bridge.clipboard.writeText(url);
+      return 'copied';
+    }
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      return 'copied';
+    }
+  } catch {
+    // Ignore copy failures.
+  }
+  return 'failed';
+}
