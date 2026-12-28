@@ -25,6 +25,7 @@ import {
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
+import { CopyableId } from '../components/CopyableId';
 import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { useWorkbench } from '../context/WorkbenchContext';
@@ -356,9 +357,7 @@ export const MessagesPage: React.FC = () => {
                               </Tag>
                             )}
                             {item.objectID ? (
-                              <Tag className="mono-text tabular-nums" style={{ margin: 0, fontSize: 11 }}>
-                                #{item.objectID}
-                              </Tag>
+                              <CopyableId id={item.objectID} prefix="#" asTag />
                             ) : null}
                           </Space>
 

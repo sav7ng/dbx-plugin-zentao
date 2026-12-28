@@ -15,6 +15,7 @@ import {
 } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
+import { CopyableId } from '../components/CopyableId';
 import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { useWorkbench } from '../context/WorkbenchContext';
@@ -218,9 +219,7 @@ export const MyDynamicsPage: React.FC = () => {
                               <Typography.Text type="secondary">{item.objectLabel}</Typography.Text>
                             )}
                             {!isUserAction && item.objectID > 0 && (
-                              <Tag className="mono-text tabular-nums" style={{ margin: 0, paddingInline: 6, fontSize: 12 }}>
-                                {item.objectID}
-                              </Tag>
+                              <CopyableId id={item.objectID} asTag />
                             )}
                             {!isUserAction && item.objectName && (
                               isClickable ? (

@@ -33,6 +33,7 @@ import {
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
+import { CopyableId } from '../components/CopyableId';
 import { KpiCard } from '../components/KpiCard';
 import { PageHeader } from '../components/PageHeader';
 import { PriorityTag, SeverityTag, StatusTag } from '../components/StatusTag';
@@ -235,7 +236,7 @@ export const MyDashboardPage: React.FC = () => {
             dataSource={data?.todos || []}
             pagination={{ pageSize: 15, showSizeChanger: true }}
             columns={[
-              { title: 'ID', dataIndex: 'id', width: 78, sorter: (a, b) => compareNumber(a.id, b.id) },
+              { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
               { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
               { title: t.title, dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
               { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
@@ -281,7 +282,7 @@ export const MyDashboardPage: React.FC = () => {
             dataSource={data?.assignedTasks || []}
             pagination={{ pageSize: 15 }}
             columns={[
-              { title: 'ID', dataIndex: 'id', width: 78, sorter: (a, b) => compareNumber(a.id, b.id) },
+              { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
               { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
               { title: t.title, dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
               { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
@@ -316,7 +317,7 @@ export const MyDashboardPage: React.FC = () => {
             dataSource={data?.assignedBugs || []}
             pagination={{ pageSize: 15 }}
             columns={[
-              { title: 'ID', dataIndex: 'id', width: 78, sorter: (a, b) => compareNumber(a.id, b.id) },
+              { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
               { title: t.severity, dataIndex: 'severity', width: 92, sorter: (a, b) => compareNumber(a.severity, b.severity), render: (v) => <SeverityTag severity={v} /> },
               { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
               { title: t.title, dataIndex: 'title', ellipsis: true, sorter: (a, b) => compareText(a.title, b.title) },
@@ -343,7 +344,7 @@ export const MyDashboardPage: React.FC = () => {
             dataSource={data?.assignedStories || []}
             pagination={{ pageSize: 15 }}
             columns={[
-              { title: 'ID', dataIndex: 'id', width: 78, sorter: (a, b) => compareNumber(a.id, b.id) },
+              { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
               { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
               { title: t.title, dataIndex: 'title', ellipsis: true, sorter: (a, b) => compareText(a.title, b.title) },
               { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },

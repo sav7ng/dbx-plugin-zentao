@@ -181,3 +181,50 @@ body,
   border: 1px solid var(--zt-border-subtle);
   border-radius: 12px;
 }
+
+.zt-copy-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  margin: -2px -6px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--zt-text-primary);
+  font-size: inherit;
+  line-height: 1.4;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.zt-copy-id:hover {
+  background: var(--zt-bg-muted);
+  color: var(--zt-primary);
+}
+
+.zt-copy-id-icon {
+  font-size: 11px;
+  opacity: 0.35;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.zt-copy-id:hover .zt-copy-id-icon,
+.zt-copy-id--copied .zt-copy-id-icon {
+  opacity: 1;
+}
+
+.zt-copy-id--tag {
+  margin: 0;
+  padding: 1px 6px;
+  font-size: 12px;
+  background: var(--zt-bg-subcard);
+  border: 1px solid var(--zt-border-subtle);
+  border-radius: 4px;
+}
+
+.zt-copy-id--tag:hover {
+  border-color: var(--zt-primary);
+  background: var(--zt-bg-muted);
+}

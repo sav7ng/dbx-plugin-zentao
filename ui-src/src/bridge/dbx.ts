@@ -93,6 +93,44 @@ export async function storageSet(key: string, value: unknown): Promise<void> {
   }
 }
 
+export async function copyText(text: string): Promise<boolean> {
+  const bridge = getBridge();
+  try {
+    if (bridge?.clipboard?.writeText) {
+      await bridge.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to browser clipboard APIs.
+  }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to execCommand fallback for restricted iframes/WebView2.
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '0';
+    textarea.style.left = '0';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.select();
+    textarea.setSelectionRange(0, textarea.value.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function openExternalUrl(url: string): Promise<'opened' | 'copied' | 'failed'> {
   const bridge = getBridge();
   if (bridge?.capabilities?.openUrl && bridge.openUrl) {
@@ -104,17 +142,6 @@ export async function openExternalUrl(url: string): Promise<'opened' | 'copied' 
       // Fall through to clipboard copy.
     }
   }
-  try {
-    if (bridge?.clipboard?.writeText) {
-      await bridge.clipboard.writeText(url);
-      return 'copied';
-    }
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(url);
-      return 'copied';
-    }
-  } catch {
-    // Ignore copy failures.
-  }
-  return 'failed';
+  const copied = await copyText(url);
+  return copied ? 'copied' : 'failed';
 }

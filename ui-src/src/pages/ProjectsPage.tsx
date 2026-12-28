@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Progress, Space, Table, Tag } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
+import { CopyableId } from '../components/CopyableId';
 import { PageHeader } from '../components/PageHeader';
 import { StatusTag } from '../components/StatusTag';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
@@ -66,7 +67,7 @@ export const ProjectsPage: React.FC = () => {
             style: { cursor: 'pointer' },
           })}
           columns={[
-            { title: 'ID', dataIndex: 'id', width: 78, sorter: (a, b) => compareNumber(a.id, b.id) },
+            { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
             { title: locale === 'en' ? 'Name' : '项目名称', dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
             { title: locale === 'en' ? 'Code' : '代号', dataIndex: 'code', width: 120, sorter: (a, b) => compareText(a.code, b.code) },
             { title: locale === 'en' ? 'Model' : '模型', dataIndex: 'model', width: 108, sorter: (a, b) => compareText(a.model, b.model), render: (v) => v ? <Tag>{v}</Tag> : '-' },
@@ -85,7 +86,7 @@ export const ProjectsPage: React.FC = () => {
           dataSource={executions}
           pagination={{ pageSize: 12 }}
           columns={[
-            { title: 'ID', dataIndex: 'id', width: 78, sorter: (a, b) => compareNumber(a.id, b.id) },
+            { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
             { title: locale === 'en' ? 'Name' : '执行名称', dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
             { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
             { title: 'PM', dataIndex: 'pm', width: 100, sorter: (a, b) => compareText(a.pm, b.pm), render: (v) => v || '-' },

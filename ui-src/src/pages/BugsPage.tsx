@@ -22,6 +22,7 @@ import {
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { ActionHistoryList } from '../components/ActionHistoryList';
+import { CopyableId } from '../components/CopyableId';
 import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { SafeHtml } from '../components/SafeHtml';
@@ -252,7 +253,7 @@ export const BugsPage: React.FC = () => {
           dataSource={result.items}
           pagination={{ pageSize: 20, showSizeChanger: true }}
           columns={[
-            { title: 'ID', dataIndex: 'id', width: 78, sorter: (a, b) => compareNumber(a.id, b.id) },
+            { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
             { title: t.severity, dataIndex: 'severity', width: 92, sorter: (a, b) => compareNumber(a.severity, b.severity), render: (v) => <SeverityTag severity={v} /> },
             { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
             {
