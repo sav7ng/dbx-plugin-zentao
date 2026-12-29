@@ -577,6 +577,141 @@ func TestTaskCloseAndFinishTransitions(t *testing.T) {
 	}
 }
 
+func TestTaskStartAndRestartPreserveAssignee(t *testing.T) {
+	var lastStartForm url.Values
+	var lastRestartForm url.Values
+	var lastFinishForm url.Values
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"tok-assign"}`))
+			return
+		case r.URL.Path == "/api.php/v1/user":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"profile":{"id":14,"account":"dev1","realname":"Dev One","role":{"code":"dev","name":"研发"}}}`))
+			return
+		case r.URL.Path == "/api.php/v1/tasks/102":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":102,"name":"Task 102","status":"wait","assignedTo":{"account":"bob","realname":"Bob"}}`))
+			return
+		case r.URL.Path == "/api.php/v1/tasks/103":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":103,"name":"Task 103","status":"pause","assignedTo":{"account":"carol","realname":"Carol"}}`))
+			return
+		case r.URL.Path == "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "task" && f == "start" {
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("parse start form: %v", err)
+				}
+				lastStartForm = r.PostForm
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+			if m == "task" && f == "restart" {
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("parse restart form: %v", err)
+				}
+				lastRestartForm = r.PostForm
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+			if m == "task" && f == "finish" {
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("parse finish form: %v", err)
+				}
+				lastFinishForm = r.PostForm
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	params := map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-assign",
+			"name":            "Assign ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}
+	if _, err := h.Dispatch("connection/connect", params, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	// 1. Start with explicit assignedTo sends assignedTo=alice.
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{
+		"connectionId": "conn-assign",
+		"id":           101,
+		"action":       "start",
+		"assignedTo":   "alice",
+		"consumed":     0,
+		"left":         4,
+		"comment":      "starting",
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("start explicit failed: %v", err)
+	}
+	if lastStartForm.Get("assignedTo") != "alice" || lastStartForm.Get("realStarted") == "" {
+		t.Fatalf("unexpected start explicit form: %+v", lastStartForm)
+	}
+
+	// 2. Start WITHOUT explicit assignedTo preserves task's current assignee (bob).
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{
+		"connectionId": "conn-assign",
+		"id":           102,
+		"action":       "start",
+		"left":         2,
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("start fallback failed: %v", err)
+	}
+	if lastStartForm.Get("assignedTo") != "bob" || lastStartForm.Get("realStarted") == "" {
+		t.Fatalf("expected start fallback assignedTo=bob, got: %+v", lastStartForm)
+	}
+
+	// 3. Restart preserves task's current assignee (carol) and sets realStarted.
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{
+		"connectionId": "conn-assign",
+		"id":           103,
+		"action":       "restart",
+		"left":         3,
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("restart fallback failed: %v", err)
+	}
+	if lastRestartForm.Get("assignedTo") != "carol" || lastRestartForm.Get("realStarted") == "" {
+		t.Fatalf("expected restart fallback assignedTo=carol with realStarted, got: %+v", lastRestartForm)
+	}
+
+	// 4. Finish without explicit assignedTo falls back to cached profile (dev1).
+	if _, err := h.Dispatch("zentao/tasks/transition", map[string]any{
+		"connectionId": "conn-assign",
+		"id":           104,
+		"action":       "finish",
+		"consumed":     1,
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("finish fallback failed: %v", err)
+	}
+	if lastFinishForm.Get("assignedTo") != "dev1" {
+		t.Fatalf("expected finish fallback assignedTo=dev1, got: %+v", lastFinishForm)
+	}
+}
+
 func TestGenerateWorkReportAndAssignedFilter(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

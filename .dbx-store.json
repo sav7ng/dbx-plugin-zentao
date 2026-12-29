@@ -7,7 +7,7 @@
   "source": "https://github.com/sav7ng/dbx-plugin-zentao",
   "homepage": "https://github.com/sav7ng/dbx-plugin-zentao",
   "license": "MIT",
-  "releaseNotes": "v0.1.2: Transparent auto-reconnect for ZenTao 20.4 built-in JSON page and REST v1 sessions on overnight timeout (handles boolean result:false / load:login envelopes, purges stale tokens and cookies, concurrency-safe generation invalidation, plus one-click Re-login action on the degraded warning banner). Includes all v0.1.1 features (40 MCP tools across 6 toolsets, work report generators, notification center, dashboard charts, and task close/finish fixes).",
+  "releaseNotes": "v0.1.3: Fixes ZenTao 20.4 task start/restart/finish/activate transitions dropping assignedTo (explicitly forwards selected assignee and auto-preserves existing task assignee or current user fallback) and pre-fills the task's current assignee in TaskDetailDrawer. Includes v0.1.2 overnight session timeout auto-reconnect and all v0.1.1 features (40 MCP tools across 6 toolsets, work report generators, notification center, and dashboard charts).",
   "localizations": {
     "zh-CN": {
       "name": "禅道（ZenTao）",

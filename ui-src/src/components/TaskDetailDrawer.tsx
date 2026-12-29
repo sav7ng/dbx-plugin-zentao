@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
@@ -77,7 +77,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onChanged,
   onOpenInTasks,
 }) => {
-  const { connectionId, locale, t, writeMode, setWriteMode } = useWorkbench();
+  const { connectionId, locale, t, writeMode, setWriteMode, status } = useWorkbench();
   const isEn = locale === 'en';
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -89,12 +89,40 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const watchedAction = Form.useWatch('action', transForm) as string | undefined;
 
+  const mergedAssigneeOptions = useMemo(() => {
+    const opts = [...assigneeOptions];
+    if (detail?.assignedTo && detail.assignedTo !== 'closed') {
+      const exists = opts.some((opt) => opt.value === detail.assignedTo);
+      if (!exists) {
+        opts.unshift({
+          value: detail.assignedTo,
+          label:
+            detail.assignedName && detail.assignedName !== detail.assignedTo
+              ? `${detail.assignedName} (${detail.assignedTo})`
+              : detail.assignedTo,
+        });
+      }
+    }
+    return opts;
+  }, [assigneeOptions, detail?.assignedTo, detail?.assignedName]);
+
+  const defaultAssigneeForTask = useCallback(
+    (task: Task): string | undefined => {
+      if (task.assignedTo && task.assignedTo !== 'closed') {
+        return task.assignedTo;
+      }
+      return status?.profile?.account || undefined;
+    },
+    [status?.profile?.account],
+  );
+
   const applyFormDefaults = useCallback(
     (task: Task, preferredAction?: string) => {
       const nextAction = preferredAction || defaultActionForStatus(task.status);
       transForm.resetFields();
       transForm.setFieldsValue({
         action: nextAction,
+        assignedTo: defaultAssigneeForTask(task),
         consumed: nextAction === 'finish' && task.left > 0 ? task.left : undefined,
         left: nextAction === 'finish' ? 0 : task.left,
       });
@@ -105,7 +133,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         left: Math.max(0, (task.left || 0) - 1),
       });
     },
-    [transForm, workhourForm],
+    [transForm, workhourForm, defaultAssigneeForTask],
   );
 
   const loadTask = useCallback(
@@ -149,8 +177,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
 
   const selectQuickAction = (action: string) => {
     if (!detail) return;
+    const currentAssignee = transForm.getFieldValue('assignedTo') as string | undefined;
     transForm.setFieldsValue({
       action,
+      assignedTo: currentAssignee || defaultAssigneeForTask(detail),
       consumed: action === 'finish' && detail.left > 0 ? detail.left : undefined,
       left: action === 'finish' ? 0 : detail.left,
     });
@@ -360,7 +390,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                   </Col>
                   <Col span={8}>
                     <Form.Item name="assignedTo" label={t.assignee}>
-                      <Select allowClear showSearch optionFilterProp="label" options={assigneeOptions} />
+                      <Select allowClear showSearch optionFilterProp="label" options={mergedAssigneeOptions} />
                     </Form.Item>
                   </Col>
                   <Col span={4}>

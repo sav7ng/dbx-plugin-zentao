@@ -493,6 +493,25 @@ func (s *Service) UpdateTask(ctx context.Context, in TaskUpdateInput) (map[strin
 	return map[string]any{"success": true, "id": in.ID, "message": "任务已更新"}, nil
 }
 
+func (s *Service) resolveTaskAssignee(ctx context.Context, taskID int, explicit string) string {
+	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
+		return trimmed
+	}
+	if task, err := s.GetTask(ctx, taskID); err == nil && task != nil {
+		if a := strings.TrimSpace(task.AssignedTo); a != "" && !strings.EqualFold(a, "closed") {
+			return a
+		}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.profile != nil {
+		if a := strings.TrimSpace(s.profile.Account); a != "" {
+			return a
+		}
+	}
+	return ""
+}
+
 func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (map[string]any, *zentao.APIError) {
 	if in.ID <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "任务 ID 无效")
@@ -506,6 +525,9 @@ func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (m
 
 	switch action {
 	case "start":
+		if assignedTo := s.resolveTaskAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
+		}
 		form.Set("realStarted", nonEmptyStr(in.RealStarted, nowDateTime))
 		form.Set("consumed", floatStr(in.Consumed))
 		form.Set("left", floatStr(in.Left))
@@ -517,6 +539,10 @@ func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (m
 			return nil, err
 		}
 	case "restart":
+		if assignedTo := s.resolveTaskAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
+		}
+		form.Set("realStarted", nonEmptyStr(in.RealStarted, nowDateTime))
 		form.Set("consumed", floatStr(in.Consumed))
 		form.Set("left", floatStr(in.Left))
 		if _, err := s.client.PagePost(ctx, "task", "restart", params, form); err != nil {
@@ -528,8 +554,8 @@ func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (m
 		form.Set("left", "0")
 		form.Set("realStarted", nonEmptyStr(in.RealStarted, nowDateTime))
 		form.Set("finishedDate", nonEmptyStr(in.FinishedDate, nowDateTime))
-		if in.AssignedTo != "" {
-			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
+		if assignedTo := s.resolveTaskAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
 		}
 		if _, err := s.client.PagePost(ctx, "task", "finish", params, form); err != nil {
 			return nil, err
@@ -554,8 +580,8 @@ func (s *Service) TransitionTask(ctx context.Context, in TaskTransitionInput) (m
 			}
 		}
 	case "activate":
-		if in.AssignedTo != "" {
-			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
+		if assignedTo := s.resolveTaskAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
 		}
 		if in.Left > 0 {
 			form.Set("left", floatStr(in.Left))
