@@ -151,8 +151,20 @@ func TestMCPCallWorkhourAndBugConfirm(t *testing.T) {
 			if m == "task" && f == "recordWorkhour" {
 				sawRecordWorkhour = true
 				_ = r.ParseForm()
+				if r.FormValue("date[1]") != "2026-12-29" {
+					t.Errorf("unexpected date[1]: %q", r.FormValue("date[1]"))
+				}
+				if r.FormValue("dates[1]") != "" {
+					t.Errorf("unexpected dates[1] should be empty, got %q", r.FormValue("dates[1]"))
+				}
 				if r.FormValue("consumed[1]") != "2.5" {
 					t.Errorf("unexpected consumed[1]: %q", r.FormValue("consumed[1]"))
+				}
+				if r.FormValue("left[1]") != "1" {
+					t.Errorf("unexpected left[1]: %q", r.FormValue("left[1]"))
+				}
+				if r.FormValue("work[1]") != "API refactor" {
+					t.Errorf("unexpected work[1]: %q", r.FormValue("work[1]"))
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
 				return
@@ -178,7 +190,7 @@ func TestMCPCallWorkhourAndBugConfirm(t *testing.T) {
 	svc := service.New(client)
 	ctx := context.Background()
 
-	res := Call(ctx, svc, "record_task_workhour", map[string]any{"taskId": 10, "consumed": 2.5, "left": 1.0, "work": "API refactor"})
+	res := Call(ctx, svc, "record_task_workhour", map[string]any{"taskId": 10, "date": "2026-12-29", "consumed": 2.5, "left": 1.0, "work": "API refactor"})
 	if isErr, _ := res["isError"].(bool); isErr {
 		t.Fatalf("record_task_workhour failed: %+v", res)
 	}

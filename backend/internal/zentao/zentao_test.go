@@ -471,3 +471,32 @@ func TestPageAutoReloginOnSessionTimeoutJSON(t *testing.T) {
 		t.Fatalf("expected no retry loop for manual cookie expiry (want 2 calls, got %d)", cookieVerifyCalls)
 	}
 }
+
+func TestDecodePageEnvelopeNestedBatchErrors(t *testing.T) {
+	body := []byte(`{"result":"fail","message":{"1":{"date":["日期不能为空"]}}}`)
+	_, apiErr := decodePageEnvelope(body, nil)
+	if apiErr == nil {
+		t.Fatal("expected error from fail envelope")
+	}
+	if apiErr.Code != ErrUpstream {
+		t.Fatalf("expected ErrUpstream, got %d", apiErr.Code)
+	}
+	if strings.Contains(apiErr.Detail, "禅道拒绝了该操作") {
+		t.Fatalf("expected nested batch error to be extracted, got fallback %q", apiErr.Detail)
+	}
+	want := "1: date: 日期不能为空"
+	if apiErr.Detail != want {
+		t.Fatalf("unexpected error detail: got %q, want %q", apiErr.Detail, want)
+	}
+
+	// Also verify heterogeneous nested arrays are preserved cleanly.
+	mixedBody := []byte(`{"result":"fail","message":["top error",{"left":["剩余工时必填"]}]}`)
+	_, mixedErr := decodePageEnvelope(mixedBody, nil)
+	if mixedErr == nil {
+		t.Fatal("expected error from mixed fail envelope")
+	}
+	wantMixed := "top error; left: 剩余工时必填"
+	if mixedErr.Detail != wantMixed {
+		t.Fatalf("unexpected mixed error detail: got %q, want %q", mixedErr.Detail, wantMixed)
+	}
+}

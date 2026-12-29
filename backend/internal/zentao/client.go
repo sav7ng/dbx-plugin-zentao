@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -566,25 +567,30 @@ func formatZenTaoMessage(raw json.RawMessage) string {
 	if d[0] == '{' {
 		var m map[string]json.RawMessage
 		if err := json.Unmarshal(d, &m); err == nil {
-			parts := make([]string, 0, len(m))
-			for k, v := range m {
-				var s string
-				if err := json.Unmarshal(v, &s); err == nil && s != "" {
-					parts = append(parts, k+": "+s)
-					continue
-				}
-				var arr []string
-				if err := json.Unmarshal(v, &arr); err == nil && len(arr) > 0 {
-					parts = append(parts, k+": "+strings.Join(arr, ", "))
+			keys := make([]string, 0, len(m))
+			for k := range m {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			parts := make([]string, 0, len(keys))
+			for _, k := range keys {
+				if msg := formatZenTaoMessage(m[k]); msg != "" {
+					parts = append(parts, k+": "+msg)
 				}
 			}
 			return strings.Join(parts, "; ")
 		}
 	}
 	if d[0] == '[' {
-		var arr []string
+		var arr []json.RawMessage
 		if err := json.Unmarshal(d, &arr); err == nil {
-			return strings.Join(arr, "; ")
+			parts := make([]string, 0, len(arr))
+			for _, item := range arr {
+				if msg := formatZenTaoMessage(item); msg != "" {
+					parts = append(parts, msg)
+				}
+			}
+			return strings.Join(parts, "; ")
 		}
 	}
 	return truncate(string(d), 200)

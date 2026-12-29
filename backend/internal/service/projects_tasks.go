@@ -628,11 +628,14 @@ func (s *Service) RecordTaskWorkhour(ctx context.Context, in TaskWorkhourInput) 
 	if in.Consumed <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "消耗工时必须大于 0")
 	}
+	if in.Left < 0 {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "剩余工时不能小于 0")
+	}
 	date := nonEmptyStr(in.Date, time.Now().Format("2006-01-02"))
 	params := []zentao.QueryParam{{Key: "taskID", Value: intStr(in.TaskID)}}
 	form := url.Values{}
 	form.Set("id[1]", "1")
-	form.Set("dates[1]", date)
+	form.Set("date[1]", date)
 	form.Set("consumed[1]", floatStr(in.Consumed))
 	form.Set("left[1]", floatStr(in.Left))
 	form.Set("work[1]", strings.TrimSpace(in.Work))
