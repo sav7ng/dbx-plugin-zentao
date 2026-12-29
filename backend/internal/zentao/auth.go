@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ func (c *Client) EnsureToken(ctx context.Context) (string, *APIError) {
 	}
 	if strings.TrimSpace(c.cfg.APIToken) != "" {
 		c.token = strings.TrimSpace(c.cfg.APIToken)
+		c.tokenGen++
 		c.restOK = true
 		c.restErr = ""
 		return c.token, nil
@@ -98,6 +100,7 @@ func (c *Client) refreshTokenLocked(ctx context.Context) (string, *APIError) {
 	}
 
 	c.token = strings.TrimSpace(parsed.Token)
+	c.tokenGen++
 	c.restOK = true
 	c.restErr = ""
 	return c.token, nil
@@ -108,6 +111,19 @@ func (c *Client) InvalidateToken() {
 	defer c.authMu.Unlock()
 	if strings.TrimSpace(c.cfg.APIToken) == "" || strings.TrimSpace(c.cfg.Password) != "" {
 		c.token = ""
+		c.tokenGen++
+	}
+}
+
+func (c *Client) InvalidateTokenIfGen(expectedGen uint64) {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	if c.tokenGen != expectedGen {
+		return
+	}
+	if strings.TrimSpace(c.cfg.APIToken) == "" || strings.TrimSpace(c.cfg.Password) != "" {
+		c.token = ""
+		c.tokenGen++
 	}
 }
 
@@ -145,6 +161,7 @@ func (c *Client) refreshPageSessionLocked(ctx context.Context, restToken string)
 		c.pageSessionID = ""
 		if c.verifyPageSessionLocked(ctx, "", "") {
 			c.pageReady = true
+			c.pageGen++
 			c.pageOK = true
 			c.pageErr = ""
 			return nil
@@ -162,6 +179,7 @@ func (c *Client) refreshPageSessionLocked(ctx context.Context, restToken string)
 			c.pageSessionName = "zentaosid"
 			c.pageSessionID = restToken
 			c.pageReady = true
+			c.pageGen++
 			c.pageOK = true
 			c.pageErr = ""
 			return nil
@@ -189,6 +207,7 @@ func (c *Client) refreshPageSessionLocked(ctx context.Context, restToken string)
 		c.pageSessionName = sessName
 		c.pageSessionID = newSID
 		c.pageReady = true
+		c.pageGen++
 		c.pageOK = true
 		c.pageErr = ""
 		return nil
@@ -200,6 +219,7 @@ func (c *Client) refreshPageSessionLocked(ctx context.Context, restToken string)
 		c.pageSessionName = sessName
 		c.pageSessionID = newSID2
 		c.pageReady = true
+		c.pageGen++
 		c.pageOK = true
 		c.pageErr = ""
 		return nil
@@ -349,21 +369,29 @@ func (c *Client) attemptPageLoginLocked(ctx context.Context, sessName, sessID, p
 	}
 
 	var envelope struct {
-		Status  string          `json:"status"`
-		Result  string          `json:"result"`
-		Reason  string          `json:"reason"`
+		Status  FlexString      `json:"status"`
+		Result  FlexString      `json:"result"`
+		Reason  FlexString      `json:"reason"`
 		Message json.RawMessage `json:"message"`
 		User    json.RawMessage `json:"user"`
-		Locate  string          `json:"locate"`
+		Locate  FlexString      `json:"locate"`
+		Load    FlexString      `json:"load"`
 		Data    json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(body), &envelope); err != nil {
 		return false, activeSID, truncate(string(body), 160)
 	}
-	if strings.Contains(envelope.Locate, "f=login") {
-		return false, activeSID, "登录被重定向回登录页"
+	msg := strings.TrimSpace(string(envelope.Reason))
+	if msg == "" {
+		msg = formatZenTaoMessage(envelope.Message)
 	}
-	if strings.EqualFold(envelope.Status, "success") || strings.EqualFold(envelope.Result, "success") {
+	if isSessionTimeoutEnvelope(string(envelope.Load), string(envelope.Locate), msg) {
+		if msg == "" {
+			msg = "登录被重定向回登录页"
+		}
+		return false, activeSID, msg
+	}
+	if strings.EqualFold(string(envelope.Status), "success") || strings.EqualFold(string(envelope.Result), "success") {
 		// Reject JSON-wrapped login forms returned with HTTP 200 status=success.
 		if len(bytes.TrimSpace(envelope.Data)) > 0 {
 			if inner, err := decodePageEnvelope(body, c.cfg.Secrets()); err != nil && err.Code == ErrAuth {
@@ -377,21 +405,38 @@ func (c *Client) attemptPageLoginLocked(ctx context.Context, sessName, sessID, p
 	if len(bytes.TrimSpace(envelope.User)) > 2 {
 		return true, activeSID, ""
 	}
-	msg := strings.TrimSpace(envelope.Reason)
-	if msg == "" {
-		msg = formatZenTaoMessage(envelope.Message)
-	}
 	if msg == "" {
 		msg = "账号或密码被拒绝"
 	}
 	return false, activeSID, msg
 }
 
+func (c *Client) resetPageSessionLocked() {
+	c.pageReady = false
+	c.pageSessionName = ""
+	c.pageSessionID = ""
+	c.pageGen++
+	if jar, err := cookiejar.New(nil); err == nil {
+		c.pageClient.Jar = jar
+	}
+}
+
 func (c *Client) InvalidatePageSession() {
 	c.pageMu.Lock()
 	defer c.pageMu.Unlock()
 	if strings.TrimSpace(c.cfg.SessionCookie) == "" {
-		c.pageReady = false
+		c.resetPageSessionLocked()
+	}
+}
+
+func (c *Client) InvalidatePageSessionIfGen(expectedGen uint64) {
+	c.pageMu.Lock()
+	defer c.pageMu.Unlock()
+	if c.pageGen != expectedGen {
+		return
+	}
+	if strings.TrimSpace(c.cfg.SessionCookie) == "" {
+		c.resetPageSessionLocked()
 	}
 }
 

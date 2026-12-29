@@ -274,3 +274,200 @@ func TestJSONLoginPayloadDetectionAndTokenReuse(t *testing.T) {
 		t.Fatalf("expected REST token reuse to skip form login, got %d login calls", sawFormLogin)
 	}
 }
+
+func TestPageAutoReloginOnSessionTimeoutJSON(t *testing.T) {
+	// 1. Direct decoder checks for ZenTao 20.4 Zin timeout & generic boolean result:false envelopes.
+	timeoutBody := []byte(`{"result":false,"message":"\u767b\u5f55\u5df2\u8d85\u65f6\uff0c\u8bf7\u91cd\u65b0\u767b\u5165!","load":"login"}`)
+	if _, err := decodePageEnvelope(timeoutBody, nil); err == nil || err.Code != ErrAuth {
+		t.Fatalf("expected ErrAuth for ZenTao 20.4 timeout envelope, got %v", err)
+	}
+	permDeniedBody := []byte(`{"result":false,"message":"权限不足"}`)
+	if _, err := decodePageEnvelope(permDeniedBody, nil); err == nil || err.Code != ErrUpstream {
+		t.Fatalf("expected ErrUpstream for non-login result:false envelope, got %v", err)
+	}
+
+	// 2. Full end-to-end auto-relogin flow on PageGet and PagePost.
+	var tokenCalls int32
+	var expiredOnce int32
+	var postExpiredOnce int32
+	var sawFormLogin int32
+	var sawPermDenied int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api.php/v1/tokens" && r.Method == http.MethodPost:
+			n := atomic.AddInt32(&tokenCalls, 1)
+			w.Header().Set("Content-Type", "application/json")
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"token":"tok-old"}`))
+			} else {
+				_, _ = w.Write([]byte(`{"token":"tok-new"}`))
+			}
+			return
+		case r.URL.Path == "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			sid := r.URL.Query().Get("zentaosid")
+			ck := r.Header.Get("Cookie")
+
+			if m == "user" && f == "login" {
+				atomic.AddInt32(&sawFormLogin, 1)
+				return
+			}
+			if m == "my" && f == "todo" {
+				// Simulate overnight expiry: once token is active, the next call with tok-old fails with Zin timeout JSON.
+				if sid == "tok-old" && atomic.LoadInt32(&expiredOnce) == 1 {
+					// Return timeout envelope regardless of cookie jar.
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write(timeoutBody)
+					return
+				}
+				if strings.Contains(ck, "zentaosid=tok-old") || sid == "tok-old" {
+					// Also send a Set-Cookie to populate Go's CookieJar so we verify jar purge on relogin.
+					http.SetCookie(w, &http.Cookie{Name: "zentaosid", Value: "tok-old", Path: "/"})
+					inner, _ := json.Marshal(map[string]any{
+						"todos":   []map[string]any{{"id": 1, "name": "Old Session Todo", "status": "wait"}},
+						"account": "alice",
+					})
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+					return
+				}
+				if strings.Contains(ck, "zentaosid=tok-new") || sid == "tok-new" {
+					// Verify stale tok-old cookie was purged from CookieJar.
+					if strings.Contains(ck, "zentaosid=tok-old") {
+						t.Errorf("stale cookie zentaosid=tok-old leaked alongside tok-new: %q", ck)
+					}
+					inner, _ := json.Marshal(map[string]any{
+						"todos":   []map[string]any{{"id": 2, "name": "Fresh AutoRelogin Todo", "status": "wait"}},
+						"account": "alice",
+					})
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(timeoutBody)
+				return
+			}
+			if m == "task" && f == "close" && r.Method == http.MethodPost {
+				if atomic.CompareAndSwapInt32(&postExpiredOnce, 0, 1) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write(timeoutBody)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"result":"success","id":99}`))
+				return
+			}
+			if m == "task" && f == "delete" {
+				atomic.AddInt32(&sawPermDenied, 1)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(permDeniedBody)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(EndpointConfig{
+		BaseURL:  srv.URL,
+		Username: "alice",
+		Password: "pw",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// Initial call establishes tok-old.
+	data, apiErr := c.PageGet(ctx, "my", "todo", []QueryParam{{Key: "type", Value: "all"}})
+	if apiErr != nil {
+		t.Fatalf("initial PageGet failed: %v", apiErr)
+	}
+	if !strings.Contains(string(data), "Old Session Todo") {
+		t.Fatalf("unexpected initial data: %s", data)
+	}
+	if atomic.LoadInt32(&tokenCalls) != 1 {
+		t.Fatalf("expected 1 token call initially, got %d", tokenCalls)
+	}
+
+	// Simulate overnight expiry -> PageGet must transparently relogin to tok-new and succeed.
+	atomic.StoreInt32(&expiredOnce, 1)
+	data, apiErr = c.PageGet(ctx, "my", "todo", []QueryParam{{Key: "type", Value: "all"}})
+	if apiErr != nil {
+		t.Fatalf("expected auto-relogin PageGet to succeed, got %v", apiErr)
+	}
+	if !strings.Contains(string(data), "Fresh AutoRelogin Todo") {
+		t.Fatalf("unexpected post-relogin data: %s", data)
+	}
+	if atomic.LoadInt32(&tokenCalls) != 2 {
+		t.Fatalf("expected 2 token calls after auto-relogin, got %d", tokenCalls)
+	}
+	if st := c.StatusSnapshot(nil); !st.PageAPIAvailable || st.PageAPIError != "" {
+		t.Fatalf("expected PageAPIAvailable=true with empty error, got %+v", st)
+	}
+
+	// PagePost must also transparently auto-relogin and retry on timeout JSON.
+	postData, apiErr := c.PagePost(ctx, "task", "close", []QueryParam{{Key: "taskID", Value: "99"}}, nil)
+	if apiErr != nil {
+		t.Fatalf("expected auto-relogin PagePost to succeed, got %v", apiErr)
+	}
+	if !strings.Contains(string(postData), "success") {
+		t.Fatalf("unexpected PagePost data: %s", postData)
+	}
+	if atomic.LoadInt32(&tokenCalls) != 3 {
+		t.Fatalf("expected 3 token calls after PagePost auto-relogin, got %d", tokenCalls)
+	}
+
+	// Non-login business error {"result":false,"message":"权限不足"} must NOT trigger auth retry.
+	_, apiErr = c.PageGet(ctx, "task", "delete", []QueryParam{{Key: "taskID", Value: "99"}})
+	if apiErr == nil || apiErr.Code != ErrUpstream {
+		t.Fatalf("expected ErrUpstream for permission denied, got %v", apiErr)
+	}
+	if atomic.LoadInt32(&sawPermDenied) != 1 {
+		t.Fatalf("expected exactly 1 call on permission denied (no retry), got %d", sawPermDenied)
+	}
+	if atomic.LoadInt32(&tokenCalls) != 3 {
+		t.Fatalf("expected tokenCalls to remain 3 on non-auth failure, got %d", tokenCalls)
+	}
+	if atomic.LoadInt32(&sawFormLogin) != 0 {
+		t.Fatalf("expected zero form logins via Tier 2 token reuse, got %d", sawFormLogin)
+	}
+
+	// 3. Manual SessionCookie-only config returns ErrAuth with clear non-renewable message without looping.
+	var cookieVerifyCalls int32
+	cookieSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&cookieVerifyCalls, 1)
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			inner, _ := json.Marshal(map[string]any{
+				"todos":   []map[string]any{{"id": 1, "name": "Cookie OK", "status": "wait"}},
+				"account": "alice",
+			})
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+			return
+		}
+		_, _ = w.Write(timeoutBody)
+	}))
+	defer cookieSrv.Close()
+
+	cookieClient, err := NewClient(EndpointConfig{
+		BaseURL:       cookieSrv.URL,
+		SessionCookie: "zentaosid=manual-cookie",
+		Timeout:       5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cookieClient.EnsurePageSession(ctx); err != nil {
+		t.Fatalf("expected initial manual cookie session check to pass, got %v", err)
+	}
+	_, apiErr = cookieClient.PageGet(ctx, "my", "todo", []QueryParam{{Key: "type", Value: "all"}})
+	if apiErr == nil || apiErr.Code != ErrAuth || !strings.Contains(apiErr.Message, "手动浏览器 Cookie 无法自动续期") {
+		t.Fatalf("expected clear non-renewable cookie ErrAuth, got %v", apiErr)
+	}
+	if atomic.LoadInt32(&cookieVerifyCalls) != 2 {
+		t.Fatalf("expected no retry loop for manual cookie expiry (want 2 calls, got %d)", cookieVerifyCalls)
+	}
+}

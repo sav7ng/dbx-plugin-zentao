@@ -50,9 +50,10 @@ type TabKey = 'todos' | 'tasks' | 'bugs' | 'stories';
 
 export const MyDashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { connectionId, locale, t, writeMode, refreshTick, status, users, setPendingExecutionNav } = useWorkbench();
+  const { connectionId, locale, t, writeMode, refreshTick, status, users, setPendingExecutionNav, relogin } = useWorkbench();
   const [activeTab, setActiveTab] = useState<TabKey>('tasks');
   const [loading, setLoading] = useState(false);
+  const [relogging, setRelogging] = useState(false);
   const [error, setError] = useState('');
   const [data, setData] = useState<MyDashboardData | null>(null);
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
@@ -162,6 +163,19 @@ export const MyDashboardPage: React.FC = () => {
     }
   };
 
+  const handleRelogin = async () => {
+    setRelogging(true);
+    try {
+      await relogin();
+      await load();
+      message.success(locale === 'en' ? 'Re-connected to ZenTao' : '已重新连接禅道会话');
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRelogging(false);
+    }
+  };
+
   if (!connectionId) {
     return <Empty description={`${t.noConnection} — ${t.noConnectionHint}`} style={{ padding: 64 }} />;
   }
@@ -182,7 +196,17 @@ export const MyDashboardPage: React.FC = () => {
 
       {error && <Alert type="error" showIcon message={error} />}
       {data && !data.pageApiAvailable && (
-        <Alert type="warning" showIcon message={t.pageApiDegradedTitle} description={data.pageApiError || t.pageApiDegradedDesc} />
+        <Alert
+          type="warning"
+          showIcon
+          message={t.pageApiDegradedTitle}
+          description={data.pageApiError || t.pageApiDegradedDesc}
+          action={
+            <Button size="small" type="primary" ghost loading={relogging} onClick={handleRelogin}>
+              {t.relogin}
+            </Button>
+          }
+        />
       )}
 
       <Row gutter={[16, 16]}>

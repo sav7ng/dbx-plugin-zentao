@@ -12,7 +12,7 @@ const manifest = JSON.parse(fs.readFileSync(path.resolve(configDir, '../manifest
 export default defineConfig({
   base: './',
   define: {
-    __PLUGIN_VERSION__: JSON.stringify(manifest.version || '0.1.1'),
+    __PLUGIN_VERSION__: JSON.stringify(manifest.version || '0.1.2'),
     __PLUGIN_SOURCE__: JSON.stringify(manifest.source || 'https://github.com/sav7ng/dbx-plugin-zentao'),
   },
   plugins: [

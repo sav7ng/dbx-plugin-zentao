@@ -26,15 +26,17 @@ type Client struct {
 	httpClient *http.Client
 	pageClient *http.Client
 
-	authMu sync.Mutex
-	token  string
-	restOK bool
-	restErr string
+	authMu   sync.Mutex
+	token    string
+	tokenGen uint64
+	restOK   bool
+	restErr  string
 
 	pageMu          sync.Mutex
 	pageReady       bool
 	pageOK          bool
 	pageErr         string
+	pageGen         uint64
 	pageSessionName string
 	pageSessionID   string
 }
@@ -89,13 +91,33 @@ func (c *Client) StatusSnapshot(profile *UserProfile) ChannelStatus {
 	}
 }
 
+func (c *Client) tokenGenSnapshot() uint64 {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return c.tokenGen
+}
+
+func (c *Client) pageGenSnapshot() uint64 {
+	c.pageMu.Lock()
+	defer c.pageMu.Unlock()
+	return c.pageGen
+}
+
+func (c *Client) setPageStatus(ok bool, errMsg string) {
+	c.pageMu.Lock()
+	c.pageOK = ok
+	c.pageErr = errMsg
+	c.pageMu.Unlock()
+}
+
 // RestRequest executes a JSON request against /api.php/v1/<path>, refreshing the
-// token once automatically on HTTP 401.
+// token once automatically on HTTP 401 or auth expiry error.
 func (c *Client) RestRequest(ctx context.Context, method, path string, body any) ([]byte, *APIError) {
-	data, apiErr := c.restRequestOnce(ctx, method, path, body, true)
-	if apiErr != nil && apiErr.Status == http.StatusUnauthorized {
-		c.InvalidateToken()
-		return c.restRequestOnce(ctx, method, path, body, false)
+	data, usedTokenGen, apiErr := c.restRequestOnce(ctx, method, path, body)
+	if apiErr != nil && (apiErr.Status == http.StatusUnauthorized || apiErr.Code == ErrAuth) {
+		c.InvalidateTokenIfGen(usedTokenGen)
+		retryData, _, retryErr := c.restRequestOnce(ctx, method, path, body)
+		return retryData, retryErr
 	}
 	return data, apiErr
 }
@@ -111,19 +133,12 @@ func (c *Client) RestRequestWithFallback(ctx context.Context, method, primaryPat
 	return data, apiErr
 }
 
-func (c *Client) restRequestOnce(ctx context.Context, method, path string, body any, allowAuth bool) ([]byte, *APIError) {
-	var token string
-	if allowAuth || c.token == "" {
-		var err *APIError
-		token, err = c.EnsureToken(ctx)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		c.authMu.Lock()
-		token = c.token
-		c.authMu.Unlock()
+func (c *Client) restRequestOnce(ctx context.Context, method, path string, body any) ([]byte, uint64, *APIError) {
+	token, err := c.EnsureToken(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
+	usedTokenGen := c.tokenGenSnapshot()
 
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
@@ -132,16 +147,16 @@ func (c *Client) restRequestOnce(ctx context.Context, method, path string, body 
 
 	var reader io.Reader
 	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return nil, NewErrorWithDetail(ErrInvalidParams, "序列化请求体失败", err.Error())
+		encoded, marshalErr := json.Marshal(body)
+		if marshalErr != nil {
+			return nil, usedTokenGen, NewErrorWithDetail(ErrInvalidParams, "序列化请求体失败", marshalErr.Error())
 		}
 		reader = bytes.NewReader(encoded)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
-	if err != nil {
-		return nil, NewErrorWithDetail(ErrUpstream, "创建 REST 请求失败", Redact(err.Error(), c.cfg.Secrets()...))
+	req, reqErr := http.NewRequestWithContext(ctx, method, endpoint, reader)
+	if reqErr != nil {
+		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "创建 REST 请求失败", Redact(reqErr.Error(), c.cfg.Secrets()...))
 	}
 	req.Header.Set("Token", token)
 	req.Header.Set("Accept", "application/json")
@@ -149,27 +164,33 @@ func (c *Client) restRequestOnce(ctx context.Context, method, path string, body 
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, NewErrorWithDetail(ErrUpstream, "请求禅道 REST API 失败", Redact(err.Error(), c.cfg.Secrets()...))
+	resp, doErr := c.httpClient.Do(req)
+	if doErr != nil {
+		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "请求禅道 REST API 失败", Redact(doErr.Error(), c.cfg.Secrets()...))
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, NewErrorWithDetail(ErrUpstream, "读取禅道 REST 响应失败", err.Error())
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if readErr != nil {
+		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "读取禅道 REST 响应失败", readErr.Error())
 	}
 
 	if resp.StatusCode >= 400 {
 		msg := extractRestError(respBody)
+		lower := strings.ToLower(msg)
 		apiErr := NewErrorWithDetail(ErrUpstream, "禅道 REST API 返回错误", Redact(msg, c.cfg.Secrets()...))
 		apiErr.Status = resp.StatusCode
-		if resp.StatusCode == http.StatusUnauthorized {
+		if resp.StatusCode == http.StatusUnauthorized ||
+			strings.Contains(lower, "unauthorized") ||
+			strings.Contains(lower, "token expired") ||
+			strings.Contains(msg, "登录已超时") ||
+			strings.Contains(msg, "重新登入") ||
+			strings.Contains(msg, "重新登录") {
 			apiErr.Code = ErrAuth
 		}
-		return nil, apiErr
+		return nil, usedTokenGen, apiErr
 	}
-	return respBody, nil
+	return respBody, usedTokenGen, nil
 }
 
 // QueryParam preserves exact positional ordering for ZenTao 20.4 GET routers
@@ -199,28 +220,46 @@ func EncodeOrderedQuery(params ...QueryParam) string {
 // PageGet executes a GET request to ZenTao built-in JSON endpoint
 // /index.php?m=<module>&f=<fn>&<ordered-params>&t=json, decoding the double-encoded data envelope.
 func (c *Client) PageGet(ctx context.Context, module, fn string, params []QueryParam) (json.RawMessage, *APIError) {
-	data, apiErr := c.pageCallOnce(ctx, http.MethodGet, module, fn, params, nil)
-	if apiErr != nil && apiErr.Code == ErrAuth {
-		c.InvalidatePageSession()
-		return c.pageCallOnce(ctx, http.MethodGet, module, fn, params, nil)
-	}
-	return data, apiErr
+	return c.pageCallWithRetry(ctx, http.MethodGet, module, fn, params, nil)
 }
 
 // PagePost executes a form-encoded POST to ZenTao built-in JSON endpoint.
 func (c *Client) PagePost(ctx context.Context, module, fn string, params []QueryParam, form url.Values) (json.RawMessage, *APIError) {
-	data, apiErr := c.pageCallOnce(ctx, http.MethodPost, module, fn, params, form)
-	if apiErr != nil && apiErr.Code == ErrAuth {
-		c.InvalidatePageSession()
-		return c.pageCallOnce(ctx, http.MethodPost, module, fn, params, form)
+	return c.pageCallWithRetry(ctx, http.MethodPost, module, fn, params, form)
+}
+
+func (c *Client) pageCallWithRetry(ctx context.Context, method, module, fn string, params []QueryParam, form url.Values) (json.RawMessage, *APIError) {
+	data, usedTokenGen, usedPageGen, apiErr := c.pageCallOnce(ctx, method, module, fn, params, form)
+	if apiErr == nil {
+		c.setPageStatus(true, "")
+		return data, nil
+	}
+	if apiErr.Code == ErrAuth {
+		if strings.TrimSpace(c.cfg.SessionCookie) != "" {
+			err := NewError(ErrAuth, "禅道页面会话已超时（手动浏览器 Cookie 无法自动续期，请更新 Cookie 或改用账号密码）")
+			c.setPageStatus(false, err.Error())
+			return nil, err
+		}
+		// Preserve lock ordering: authMu before pageMu.
+		c.InvalidateTokenIfGen(usedTokenGen)
+		c.InvalidatePageSessionIfGen(usedPageGen)
+		data2, _, _, retryErr := c.pageCallOnce(ctx, method, module, fn, params, form)
+		if retryErr == nil {
+			c.setPageStatus(true, "")
+			return data2, nil
+		}
+		c.setPageStatus(false, retryErr.Error())
+		return nil, retryErr
 	}
 	return data, apiErr
 }
 
-func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, params []QueryParam, form url.Values) (json.RawMessage, *APIError) {
+func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, params []QueryParam, form url.Values) (json.RawMessage, uint64, uint64, *APIError) {
 	if err := c.EnsurePageSession(ctx); err != nil {
-		return nil, err
+		return nil, 0, 0, err
 	}
+	// Read token generation outside pageMu to preserve lock ordering.
+	usedTokenGen := c.tokenGenSnapshot()
 
 	ordered := make([]QueryParam, 0, len(params)+4)
 	ordered = append(ordered, QueryParam{Key: "m", Value: module}, QueryParam{Key: "f", Value: fn})
@@ -233,6 +272,7 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 	c.pageMu.Lock()
 	sessName := c.pageSessionName
 	sessID := c.pageSessionID
+	usedPageGen := c.pageGen
 	c.pageMu.Unlock()
 
 	if c.cfg.SessionCookie == "" && sessName != "" && sessID != "" {
@@ -247,7 +287,7 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
 	if err != nil {
-		return nil, NewErrorWithDetail(ErrUpstream, "创建内置页面请求失败", Redact(err.Error(), c.cfg.Secrets()...))
+		return nil, usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "创建内置页面请求失败", Redact(err.Error(), c.cfg.Secrets()...))
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
@@ -263,21 +303,21 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 
 	resp, err := c.pageClient.Do(req)
 	if err != nil {
-		return nil, NewErrorWithDetail(ErrUpstream, "请求禅道内置 JSON 接口失败", Redact(err.Error(), c.cfg.Secrets()...))
+		return nil, usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "请求禅道内置 JSON 接口失败", Redact(err.Error(), c.cfg.Secrets()...))
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, NewErrorWithDetail(ErrUpstream, "读取禅道内置 JSON 响应失败", err.Error())
+		return nil, usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "读取禅道内置 JSON 响应失败", err.Error())
 	}
 
 	// Detect redirect to login HTML or login URL.
 	if resp.StatusCode == http.StatusUnauthorized || isLoginRedirectURL(resp.Request) || looksLikeLoginHTML(body) {
-		return nil, NewError(ErrAuth, "禅道页面会话已过期")
+		return nil, usedTokenGen, usedPageGen, NewError(ErrAuth, "禅道页面会话已过期")
 	}
 	if resp.StatusCode >= 400 {
-		return nil, NewErrorWithDetail(ErrUpstream, "禅道内置 JSON 接口返回 HTTP 错误", Redact(truncate(string(body), 200), c.cfg.Secrets()...))
+		return nil, usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "禅道内置 JSON 接口返回 HTTP 错误", Redact(truncate(string(body), 200), c.cfg.Secrets()...))
 	}
 
 	// Track any rotated zentaosid cookie issued by ZenTao.
@@ -302,12 +342,13 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 				!strings.Contains(string(trimmedBody), "无权") &&
 				!strings.Contains(lower, "no priv") &&
 				!strings.Contains(lower, "access denied") {
-				return json.RawMessage("{}"), nil
+				return json.RawMessage("{}"), usedTokenGen, usedPageGen, nil
 			}
 		}
 	}
 
-	return decodePageEnvelope(body, c.cfg.Secrets())
+	data, apiErr := decodePageEnvelope(body, c.cfg.Secrets())
+	return data, usedTokenGen, usedPageGen, apiErr
 }
 
 // decodePageEnvelope unwraps ZenTao's built-in JSON envelope:
@@ -351,32 +392,37 @@ func decodePageEnvelope(body []byte, secrets []string) (json.RawMessage, *APIErr
 	}
 
 	var env struct {
-		Status  string          `json:"status"`
-		Result  string          `json:"result"`
+		Status  FlexString      `json:"status"`
+		Result  FlexString      `json:"result"`
 		Data    json.RawMessage `json:"data"`
-		Reason  string          `json:"reason"`
+		Reason  FlexString      `json:"reason"`
 		Message json.RawMessage `json:"message"`
-		Locate  string          `json:"locate"`
+		Locate  FlexString      `json:"locate"`
+		Load    FlexString      `json:"load"`
 	}
 	if err := json.Unmarshal(trimmed, &env); err != nil {
 		return nil, NewErrorWithDetail(ErrPageAPI, "解析禅道内置 JSON 包裹失败", Redact(truncate(string(trimmed), 180), secrets...))
 	}
 
-	// Mutation/action failure envelope.
-	if strings.EqualFold(env.Result, "fail") || strings.EqualFold(env.Status, "fail") {
-		msg := strings.TrimSpace(env.Reason)
-		if msg == "" {
-			msg = formatZenTaoMessage(env.Message)
-		}
+	msg := strings.TrimSpace(string(env.Reason))
+	if msg == "" {
+		msg = formatZenTaoMessage(env.Message)
+	}
+
+	// Detect ZenTao 20.4 session timeout / login redirect envelopes BEFORE generic fail handling.
+	if isSessionTimeoutEnvelope(string(env.Load), string(env.Locate), msg) {
+		return nil, NewError(ErrAuth, "禅道页面会话已超时")
+	}
+
+	// Mutation/action failure envelope (ZenTao 20.4 Zin may return boolean result:false).
+	resultStr := string(env.Result)
+	statusStr := string(env.Status)
+	if strings.EqualFold(resultStr, "fail") || strings.EqualFold(resultStr, "false") ||
+		strings.EqualFold(statusStr, "fail") || strings.EqualFold(statusStr, "false") {
 		if msg == "" {
 			msg = "禅道拒绝了该操作"
 		}
 		return nil, NewErrorWithDetail(ErrUpstream, "禅道操作失败", Redact(msg, secrets...))
-	}
-
-	// If login redirect was embedded inside a JSON envelope.
-	if strings.Contains(env.Locate, "f=login") {
-		return nil, NewError(ErrAuth, "禅道页面会话已过期")
 	}
 
 	data := bytes.TrimSpace(env.Data)
@@ -407,6 +453,29 @@ func decodePageEnvelope(body []byte, secrets []string) (json.RawMessage, *APIErr
 		return nil, NewError(ErrAuth, "禅道页面会话未登录或已过期")
 	}
 	return data, nil
+}
+
+func isSessionTimeoutEnvelope(load, locate, msg string) bool {
+	lowerLoad := strings.ToLower(strings.TrimSpace(load))
+	if lowerLoad == "login" || strings.Contains(lowerLoad, "f=login") || strings.Contains(lowerLoad, "user-login") {
+		return true
+	}
+	lowerLocate := strings.ToLower(strings.TrimSpace(locate))
+	if strings.Contains(lowerLocate, "f=login") || strings.Contains(lowerLocate, "user-login") {
+		return true
+	}
+	lowerMsg := strings.ToLower(msg)
+	for _, kw := range []string{"登录已超时", "重新登入", "重新登录", "请先登录"} {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	for _, kw := range []string{"session expired", "login timeout", "please login"} {
+		if strings.Contains(lowerMsg, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 func isLoginRedirectURL(req *http.Request) bool {

@@ -7,11 +7,11 @@
   "source": "https://github.com/sav7ng/dbx-plugin-zentao",
   "homepage": "https://github.com/sav7ng/dbx-plugin-zentao",
   "license": "MIT",
-  "releaseNotes": "v0.1.1: 40 MCP tools across 6 toolsets (adds generate_work_report, get_unread_message_count, message center tools, and filtered my_assigned_items), fixes ZenTao 20.4 task close/finish transitions, top-bar notification bell & /messages page, user profile avatar popover, My Dashboard greeting banner & 3 analytics charts with animated KPI numbers, daily/weekly/monthly work report generators, direct TaskDetailDrawer actions, click-to-copy list IDs, wider responsive drawers, lively semantic tags, and spacious activity timeline.",
+  "releaseNotes": "v0.1.2: Transparent auto-reconnect for ZenTao 20.4 built-in JSON page and REST v1 sessions on overnight timeout (handles boolean result:false / load:login envelopes, purges stale tokens and cookies, concurrency-safe generation invalidation, plus one-click Re-login action on the degraded warning banner). Includes all v0.1.1 features (40 MCP tools across 6 toolsets, work report generators, notification center, dashboard charts, and task close/finish fixes).",
   "localizations": {
     "zh-CN": {
       "name": "禅道（ZenTao）",
-      "description": "在 DBX 内一站式管理禅道开源版 20.4+ 并提供 MCP 工具给外部 AI：覆盖我的地盘、待办、产品与需求、项目与执行、任务与工时登记、Bug 跟踪与用户/版本查询。"
+      "description": "在 DBX 内一站式管理禅道开源版 20.4+ 并提供 40 个 MCP 工具给外部 AI：覆盖我的地盘、动态与工作报告、消息中心、待办、产品与需求、项目与执行、任务与工时登记、Bug 跟踪。"
     }
   }
 }
