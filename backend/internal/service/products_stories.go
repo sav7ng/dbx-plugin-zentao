@@ -358,6 +358,18 @@ func (s *Service) UpdateStory(ctx context.Context, in StoryUpdateInput) (map[str
 	return map[string]any{"success": true, "id": in.ID, "message": "需求已更新"}, nil
 }
 
+func (s *Service) resolveStoryAssignee(ctx context.Context, storyID int, explicit string) string {
+	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
+		return trimmed
+	}
+	if st, err := s.GetStory(ctx, storyID); err == nil && st != nil {
+		if a := strings.TrimSpace(st.AssignedTo); a != "" && !strings.EqualFold(a, "closed") {
+			return a
+		}
+	}
+	return s.currentAccount()
+}
+
 func (s *Service) TransitionStory(ctx context.Context, in StoryTransitionInput) (map[string]any, *zentao.APIError) {
 	if in.ID <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "需求 ID 无效")
@@ -374,8 +386,12 @@ func (s *Service) TransitionStory(ctx context.Context, in StoryTransitionInput) 
 			result = "pass"
 		}
 		form.Set("result", result)
-		if in.AssignedTo != "" {
-			form.Set("assignedTo", in.AssignedTo)
+		if !strings.EqualFold(result, "reject") {
+			if assignedTo := s.resolveStoryAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+				form.Set("assignedTo", assignedTo)
+			}
+		} else if strings.TrimSpace(in.AssignedTo) != "" {
+			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
 		}
 		if in.ClosedReason != "" {
 			form.Set("closedReason", in.ClosedReason)
@@ -401,8 +417,8 @@ func (s *Service) TransitionStory(ctx context.Context, in StoryTransitionInput) 
 			return nil, err
 		}
 	case "activate":
-		if in.AssignedTo != "" {
-			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
+		if assignedTo := s.resolveStoryAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
 		}
 		if _, err := s.client.PagePost(ctx, "story", "activate", params, form); err != nil {
 			return nil, err

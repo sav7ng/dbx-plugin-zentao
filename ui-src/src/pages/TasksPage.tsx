@@ -13,16 +13,19 @@ import {
   Select,
   Space,
   Table,
+  Tag,
   message,
 } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { CopyableId } from '../components/CopyableId';
+import { StringDatePicker, isDueToday, todayLocal } from '../components/DateInputs';
 import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { PriorityTag, StatusTag } from '../components/StatusTag';
 import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
+import { formatTaskType, getPriorityOptions, getStatusFilterOptions, getTaskTypeOptions } from '../utils/zentaoEnums';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { Execution, PagedResult, Task } from '../types/zentao';
 
@@ -31,7 +34,6 @@ export const TasksPage: React.FC = () => {
     connectionId,
     locale,
     t,
-    writeMode,
     refreshTick,
     status,
     projects,
@@ -148,7 +150,7 @@ export const TasksPage: React.FC = () => {
     try {
       const vals = await form.validateFields();
       await invokeRPC('zentao/tasks/create', { connectionId, execution: executionId, ...vals });
-      message.success('Created');
+      message.success(locale === 'en' ? 'Task created' : '任务已创建');
       setCreateOpen(false);
       form.resetFields();
       void loadTasks();
@@ -159,12 +161,28 @@ export const TasksPage: React.FC = () => {
 
   if (!connectionId) return <Empty description={t.noConnectionHint} style={{ padding: 64 }} />;
 
+  const today = todayLocal();
+
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <PageHeader
         title={t.navTasks}
         extra={
-          <Button type="primary" icon={<PlusOutlined />} disabled={!writeMode || !executionId} onClick={() => setCreateOpen(true)}>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            disabled={!executionId}
+            onClick={() => {
+              form.resetFields();
+              form.setFieldsValue({
+                type: 'devel',
+                pri: 3,
+                estStarted: todayLocal(),
+                assignedTo: assigneeFilter || status?.profile?.account || undefined,
+              });
+              setCreateOpen(true);
+            }}
+          >
             {t.create}
           </Button>
         }
@@ -193,7 +211,7 @@ export const TasksPage: React.FC = () => {
           style={{ width: 130 }}
           value={statusFilter}
           onChange={setStatusFilter}
-          options={['all', 'wait', 'doing', 'done', 'pause', 'cancel', 'closed'].map((v) => ({ value: v, label: v === 'all' ? t.all : v }))}
+          options={getStatusFilterOptions(['wait', 'doing', 'done', 'pause', 'cancel', 'closed'], t.all, locale)}
         />
         <Select
           allowClear
@@ -224,6 +242,7 @@ export const TasksPage: React.FC = () => {
           size="middle"
           dataSource={result.items}
           pagination={{ pageSize: 20, showSizeChanger: true }}
+          rowClassName={(row) => (isDueToday(row.deadline, row.status, today) ? 'zt-row-due-today' : '')}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
             { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
@@ -234,7 +253,13 @@ export const TasksPage: React.FC = () => {
               sorter: (a, b) => compareText(a.name, b.name),
               render: (val, row) => <a onClick={() => setActiveTaskId(row.id)}>{val}</a>,
             },
-            { title: t.type, dataIndex: 'type', width: 96, sorter: (a, b) => compareText(a.type, b.type) },
+            {
+              title: t.type,
+              dataIndex: 'type',
+              width: 96,
+              sorter: (a, b) => compareText(formatTaskType(a.type, locale), formatTaskType(b.type, locale)),
+              render: (v) => formatTaskType(v, locale),
+            },
             { title: t.status, dataIndex: 'status', width: 104, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
             {
               title: t.assignee,
@@ -246,17 +271,33 @@ export const TasksPage: React.FC = () => {
             { title: t.estimate, dataIndex: 'estimate', width: 92, sorter: (a, b) => compareNumber(a.estimate, b.estimate) },
             { title: t.consumed, dataIndex: 'consumed', width: 92, sorter: (a, b) => compareNumber(a.consumed, b.consumed) },
             { title: t.left, dataIndex: 'left', width: 92, sorter: (a, b) => compareNumber(a.left, b.left) },
-            { title: t.deadline, dataIndex: 'deadline', width: 118, sorter: (a, b) => compareDate(a.deadline, b.deadline) },
+            {
+              title: t.deadline,
+              dataIndex: 'deadline',
+              width: 188,
+              sorter: (a, b) => compareDate(a.deadline, b.deadline),
+              render: (v, row) =>
+                isDueToday(row.deadline, row.status, today) ? (
+                  <span className="zt-deadline-cell">
+                    <span className="zt-due-today-text tabular-nums">{v}</span>
+                    <Tag color="error" style={{ margin: 0, lineHeight: '18px' }}>
+                      {locale === 'en' ? 'Today' : '今日截止'}
+                    </Tag>
+                  </span>
+                ) : (
+                  <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>{v || '-'}</span>
+                ),
+            },
           ]}
         />
       </Card>
 
-      <Modal open={createOpen} title={`${t.create} Task`} onCancel={() => setCreateOpen(false)} onOk={() => void handleCreate()} width={600}>
+      <Modal open={createOpen} title={`${t.create}${locale === 'en' ? ' Task' : '任务'}`} onCancel={() => setCreateOpen(false)} onOk={() => void handleCreate()} width={600}>
         <Form form={form} layout="vertical" initialValues={{ type: 'devel', pri: 3 }}>
           <Form.Item name="name" label={t.title} rules={[{ required: true }]}><Input /></Form.Item>
           <Row gutter={12}>
-            <Col span={8}><Form.Item name="type" label={t.type}><Select options={['devel', 'design', 'test', 'request', 'study', 'discuss', 'ui', 'affair', 'misc'].map((v) => ({ value: v, label: v }))} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="pri" label={t.priority}><InputNumber min={1} max={4} style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="type" label={t.type}><Select options={getTaskTypeOptions(locale)} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="pri" label={t.priority}><Select options={getPriorityOptions(locale)} /></Form.Item></Col>
             <Col span={8}><Form.Item name="estimate" label={t.estimate}><InputNumber min={0} step={0.5} style={{ width: '100%' }} /></Form.Item></Col>
           </Row>
           <Row gutter={12}>
@@ -265,8 +306,16 @@ export const TasksPage: React.FC = () => {
                 <Select allowClear showSearch optionFilterProp="label" options={assigneeOptions} />
               </Form.Item>
             </Col>
-            <Col span={8}><Form.Item name="estStarted" label={locale === 'en' ? 'Start Date' : '预计开始'}><Input placeholder="YYYY-MM-DD" /></Form.Item></Col>
-            <Col span={8}><Form.Item name="deadline" label={t.deadline}><Input placeholder="YYYY-MM-DD" /></Form.Item></Col>
+            <Col span={8}>
+              <Form.Item name="estStarted" label={locale === 'en' ? 'Start Date' : '预计开始'}>
+                <StringDatePicker placeholder={locale === 'en' ? 'Select start date' : '选择开始日期'} />
+              </Form.Item>
+            </Col>
+            <Col span={8}>
+              <Form.Item name="deadline" label={t.deadline}>
+                <StringDatePicker placeholder={locale === 'en' ? 'Select deadline' : '选择截止日期'} />
+              </Form.Item>
+            </Col>
           </Row>
           <Form.Item name="desc" label={locale === 'en' ? 'Description' : '描述'}><Input.TextArea rows={3} /></Form.Item>
         </Form>

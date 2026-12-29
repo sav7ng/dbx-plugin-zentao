@@ -3,9 +3,10 @@ import { Alert, Badge, Button, Card, Descriptions, Input, Space, Table, Tag, Typ
 import { ReloadOutlined } from '@ant-design/icons';
 import { PageHeader } from '../components/PageHeader';
 import { compareRank, compareText } from '../utils/sort';
+import { formatMcpAccess, formatMcpToolset } from '../utils/zentaoEnums';
+import { useWorkbench } from '../context/WorkbenchContext';
 
 const ACCESS_RANK: Record<string, number> = { read: 1, write: 2, full: 3 };
-import { useWorkbench } from '../context/WorkbenchContext';
 
 interface McpToolRow {
   toolset: string;
@@ -81,6 +82,7 @@ export const ConnectionMcpPage: React.FC = () => {
     return (
       item.name.toLowerCase().includes(q) ||
       item.toolset.toLowerCase().includes(q) ||
+      formatMcpToolset(item.toolset, locale).toLowerCase().includes(q) ||
       item.descZh.toLowerCase().includes(q) ||
       item.descEn.toLowerCase().includes(q)
     );
@@ -110,13 +112,21 @@ export const ConnectionMcpPage: React.FC = () => {
           <Descriptions.Item label="RESTful API v1 (/api.php/v1)">
             <Badge
               status={status?.restApiAvailable ? 'success' : 'error'}
-              text={status?.restApiAvailable ? 'OK' : (status?.restApiError || 'Unavailable')}
+              text={
+                status?.restApiAvailable
+                  ? (locale === 'en' ? 'OK' : '正常')
+                  : (status?.restApiError || (locale === 'en' ? 'Unavailable' : '不可用'))
+              }
             />
           </Descriptions.Item>
           <Descriptions.Item label={locale === 'en' ? 'Built-in JSON (/index.php?t=json)' : '内置页面 JSON 通道'}>
             <Badge
               status={status?.pageApiAvailable ? 'success' : 'warning'}
-              text={status?.pageApiAvailable ? 'OK' : (status?.pageApiError || 'Degraded')}
+              text={
+                status?.pageApiAvailable
+                  ? (locale === 'en' ? 'OK' : '正常')
+                  : (status?.pageApiError || (locale === 'en' ? 'Degraded' : '已降级'))
+              }
             />
           </Descriptions.Item>
         </Descriptions>
@@ -143,7 +153,13 @@ export const ConnectionMcpPage: React.FC = () => {
           dataSource={filtered}
           pagination={{ pageSize: 20 }}
           columns={[
-            { title: 'Toolset', dataIndex: 'toolset', width: 118, sorter: (a, b) => compareText(a.toolset, b.toolset), render: (v) => <Tag>{v}</Tag> },
+            {
+              title: locale === 'en' ? 'Toolset' : '工具集',
+              dataIndex: 'toolset',
+              width: 118,
+              sorter: (a, b) => compareText(formatMcpToolset(a.toolset, locale), formatMcpToolset(b.toolset, locale)),
+              render: (v) => <Tag>{formatMcpToolset(v, locale)}</Tag>,
+            },
             {
               title: locale === 'en' ? 'External MCP Tool Name' : '外部 MCP 工具名',
               dataIndex: 'name',
@@ -157,7 +173,7 @@ export const ConnectionMcpPage: React.FC = () => {
               width: 108,
               sorter: (a, b) => compareRank(ACCESS_RANK)(a.access, b.access),
               render: (v: McpToolRow['access']) => (
-                <Tag color={v === 'read' ? 'green' : v === 'write' ? 'blue' : 'red'}>{v}</Tag>
+                <Tag color={v === 'read' ? 'green' : v === 'write' ? 'blue' : 'red'}>{formatMcpAccess(v, locale)}</Tag>
               ),
             },
             {

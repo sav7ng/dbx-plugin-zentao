@@ -144,25 +144,31 @@ func dispatchTool(ctx context.Context, svc *service.Service, tool string, args m
 		}, nil
 	case "create_todo":
 		return svc.CreateTodo(ctx, service.TodoInput{
-			Name:    argStr(args, "name"),
-			Date:    argStr(args, "date"),
-			Type:    argStr(args, "type"),
-			Pri:     argInt(args, "pri"),
-			Begin:   argStr(args, "begin"),
-			End:     argStr(args, "end"),
-			Desc:    argStr(args, "desc"),
-			Private: argBool(args, "private"),
+			Name:       argStr(args, "name"),
+			Date:       argStr(args, "date"),
+			Type:       argStr(args, "type"),
+			Pri:        argInt(args, "pri"),
+			Status:     argStr(args, "status"),
+			AssignedTo: argStr(args, "assignedTo"),
+			ObjectID:   argInt(args, "objectId"),
+			Begin:      argStr(args, "begin"),
+			End:        argStr(args, "end"),
+			Desc:       argStr(args, "desc"),
+			Private:    argBool(args, "private"),
 		})
 	case "update_todo":
 		return svc.UpdateTodo(ctx, argInt(args, "id"), service.TodoInput{
-			Name:    argStr(args, "name"),
-			Date:    argStr(args, "date"),
-			Type:    argStr(args, "type"),
-			Pri:     argInt(args, "pri"),
-			Begin:   argStr(args, "begin"),
-			End:     argStr(args, "end"),
-			Desc:    argStr(args, "desc"),
-			Private: argBool(args, "private"),
+			Name:       argStr(args, "name"),
+			Date:       argStr(args, "date"),
+			Type:       argStr(args, "type"),
+			Pri:        argInt(args, "pri"),
+			Status:     argStr(args, "status"),
+			AssignedTo: argStr(args, "assignedTo"),
+			ObjectID:   argInt(args, "objectId"),
+			Begin:      argStr(args, "begin"),
+			End:        argStr(args, "end"),
+			Desc:       argStr(args, "desc"),
+			Private:    argBool(args, "private"),
 		})
 	case "transition_todo":
 		return svc.TransitionTodo(ctx, service.TodoTransitionInput{

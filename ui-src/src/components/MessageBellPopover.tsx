@@ -37,7 +37,6 @@ export const MessageBellPopover: React.FC = () => {
   const {
     connectionId,
     locale,
-    writeMode,
     refreshTick,
     unreadMessageCount,
     refreshUnreadMessages,
@@ -77,7 +76,7 @@ export const MessageBellPopover: React.FC = () => {
   }, [open, tab, refreshTick, loadList]);
 
   const handleMarkAllRead = async () => {
-    if (!connectionId || !writeMode) return;
+    if (!connectionId) return;
     setActingId('all');
     try {
       await invokeRPC('zentao/messages/markRead', { connectionId, all: true });
@@ -91,7 +90,7 @@ export const MessageBellPopover: React.FC = () => {
   };
 
   const handleClearMessages = (scope: 'allread' | 'all') => {
-    if (!connectionId || !writeMode) return;
+    if (!connectionId) return;
     const isAll = scope === 'all';
     Modal.confirm({
       title: isAll
@@ -123,7 +122,7 @@ export const MessageBellPopover: React.FC = () => {
   };
 
   const handleItemAction = async (item: MessageItem) => {
-    if (!connectionId || !writeMode) return;
+    if (!connectionId) return;
     setActingId(item.id);
     try {
       if (!item.read) {
@@ -173,7 +172,6 @@ export const MessageBellPopover: React.FC = () => {
 
   const badgeCount = data ? data.unreadCount : unreadMessageCount;
   const groups = data?.groups || [];
-  const readOnlyHint = isEn ? 'Enable write mode first' : '请先在右上角解除只读保护';
 
   const content = (
     <div style={{ width: 400, margin: -12 }}>
@@ -224,40 +222,29 @@ export const MessageBellPopover: React.FC = () => {
         </div>
 
         <Space size={2} style={{ paddingBottom: 8 }}>
-          {writeMode ? (
-            <Popconfirm
-              title={isEn ? 'Mark all messages as read?' : '确认将全部消息标为已读？'}
-              okText={isEn ? 'Confirm' : '确认'}
-              cancelText={isEn ? 'Cancel' : '取消'}
-              onConfirm={() => void handleMarkAllRead()}
-            >
-              <Tooltip title={isEn ? 'Mark all as read' : '全部标为已读'}>
-                <Button
-                  type="text"
-                  size="small"
-                  loading={actingId === 'all'}
-                  icon={<CheckOutlined />}
-                  disabled={badgeCount === 0}
-                />
-              </Tooltip>
-            </Popconfirm>
-          ) : (
-            <Tooltip title={readOnlyHint}>
-              <Button type="text" size="small" icon={<CheckOutlined />} disabled />
+          <Popconfirm
+            disabled={badgeCount === 0}
+            title={isEn ? 'Mark all messages as read?' : '确认将全部消息标为已读？'}
+            okText={isEn ? 'Confirm' : '确认'}
+            cancelText={isEn ? 'Cancel' : '取消'}
+            onConfirm={() => void handleMarkAllRead()}
+          >
+            <Tooltip title={isEn ? 'Mark all as read' : '全部标为已读'}>
+              <Button
+                type="text"
+                size="small"
+                loading={actingId === 'all'}
+                icon={<CheckOutlined />}
+                disabled={badgeCount === 0}
+              />
             </Tooltip>
-          )}
+          </Popconfirm>
 
-          {writeMode ? (
-            <Dropdown menu={{ items: clearMenuItems }} trigger={['click']} placement="bottomRight">
-              <Tooltip title={isEn ? 'Clear messages' : '清空消息'}>
-                <Button type="text" size="small" icon={<DeleteOutlined />} />
-              </Tooltip>
-            </Dropdown>
-          ) : (
-            <Tooltip title={readOnlyHint}>
-              <Button type="text" size="small" icon={<DeleteOutlined />} disabled />
+          <Dropdown menu={{ items: clearMenuItems }} trigger={['click']} placement="bottomRight">
+            <Tooltip title={isEn ? 'Clear messages' : '清空消息'}>
+              <Button type="text" size="small" icon={<DeleteOutlined />} />
             </Tooltip>
-          )}
+          </Dropdown>
 
           <Tooltip title={isEn ? 'Open Message Center' : '打开消息中心'}>
             <Button
@@ -346,17 +333,14 @@ export const MessageBellPopover: React.FC = () => {
                             </Typography.Text>
                             <Tooltip
                               title={
-                                !writeMode
-                                  ? readOnlyHint
-                                  : item.read
-                                    ? (isEn ? 'Delete message' : '删除此消息')
-                                    : (isEn ? 'Mark as read' : '标为已读')
+                                item.read
+                                  ? (isEn ? 'Delete message' : '删除此消息')
+                                  : (isEn ? 'Mark as read' : '标为已读')
                               }
                             >
                               <Button
                                 type="text"
                                 size="small"
-                                disabled={!writeMode}
                                 loading={actingId === item.id}
                                 icon={item.read ? <DeleteOutlined style={{ fontSize: 11 }} /> : <CloseOutlined style={{ fontSize: 11 }} />}
                                 style={{ width: 20, height: 20, minWidth: 20, color: 'var(--zt-text-tertiary)' }}

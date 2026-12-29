@@ -2,6 +2,8 @@ import React, { useMemo } from 'react';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
+import dayjs from 'dayjs';
+import 'dayjs/locale/zh-cn';
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminLayout } from './components/AdminLayout';
 import { WorkbenchProvider, useWorkbench } from './context/WorkbenchContext';
@@ -18,6 +20,9 @@ import { buildAdminTheme } from './theme/theme';
 const ThemedShell: React.FC = () => {
   const { locale, isDark, themeTokens } = useWorkbench();
   const antdTheme = useMemo(() => buildAdminTheme(isDark, themeTokens), [isDark, themeTokens]);
+  useMemo(() => {
+    dayjs.locale(locale === 'en' ? 'en' : 'zh-cn');
+  }, [locale]);
 
   return (
     <ConfigProvider locale={locale === 'en' ? enUS : zhCN} theme={antdTheme}>

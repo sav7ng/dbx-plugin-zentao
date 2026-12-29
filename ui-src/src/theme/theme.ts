@@ -9,48 +9,72 @@ export const SPACE = {
 } as const;
 
 export const LIGHT_COLORS = {
-  primary: '#1677ff',
+  primary: '#2563eb',
+  primaryBtn: '#18181b',
+  primaryBtnHover: '#2e2e32',
+  primaryBtnActive: '#09090b',
+  primaryBtnText: '#ffffff',
+  link: '#2563eb',
   success: '#10b981',
   warning: '#f59e0b',
   error: '#ef4444',
-  bgLayout: '#f8fafc',
+  bgLayout: '#ffffff',
+  bgSidebar: '#fafafa',
   bgContainer: '#ffffff',
-  bgSubtle: '#f8fafc',
-  bgMuted: '#f1f5f9',
-  text: '#0f172a',
-  textSecondary: '#475569',
-  textTertiary: '#64748b',
-  textQuaternary: '#94a3b8',
-  border: '#cbd5e1',
-  borderSecondary: '#e2e8f0',
+  bgSubtle: '#fafafa',
+  bgMuted: '#f4f4f5',
+  text: '#18181b',
+  textSecondary: '#52525b',
+  textTertiary: '#71717a',
+  textQuaternary: '#a1a1aa',
+  border: '#d4d4d8',
+  borderSecondary: '#e4e4e7',
 } as const;
 
 export const DARK_COLORS = {
-  primary: '#3b82f6',
+  primary: '#5b8ff9',
+  primaryBtn: '#e8e8ec',
+  primaryBtnText: '#141315',
+  link: '#7aa7f8',
   success: '#22c55e',
   warning: '#f59e0b',
   error: '#ef4444',
-  bgLayout: '#0f172a',
-  bgContainer: '#1e293b',
-  bgSubtle: '#172033',
-  bgMuted: '#263245',
-  text: '#f1f5f9',
-  textSecondary: '#cbd5e1',
-  textTertiary: '#94a3b8',
-  textQuaternary: '#64748b',
-  border: '#334155',
-  borderSecondary: '#273449',
+  bgLayout: '#141315',
+  bgSidebar: '#18181b',
+  bgContainer: '#1a1a1d',
+  bgSubtle: '#202024',
+  bgMuted: '#2a292e',
+  bgElevated: '#1e1e22',
+  bgInput: '#242428',
+  text: '#ececef',
+  textSecondary: '#a1a1aa',
+  textTertiary: '#71717a',
+  textQuaternary: '#52525b',
+  border: '#35353b',
+  borderSecondary: '#27272b',
 } as const;
 
-export function buildAdminTheme(isDark: boolean, _tokens?: Record<string, string>): ThemeConfig {
+function safeColorToken(raw: string | undefined, fallback: string): string {
+  const v = (raw || '').trim();
+  if (/^(#[0-9a-fA-F]{3,8}|rgba?\(\s*\d)/.test(v)) return v;
+  return fallback;
+}
+
+export function buildAdminTheme(isDark: boolean, tokens?: Record<string, string>): ThemeConfig {
   const palette = isDark ? DARK_COLORS : LIGHT_COLORS;
-  const primary = palette.primary;
+  const primary = safeColorToken(tokens?.['--color-primary'], palette.primary);
+  const bgLayout = isDark ? safeColorToken(tokens?.['--color-background'], palette.bgLayout) : palette.bgLayout;
+  const bgContainer = isDark ? safeColorToken(tokens?.['--color-card'], palette.bgContainer) : palette.bgContainer;
+  const borderSecondary = isDark ? safeColorToken(tokens?.['--color-border'], palette.borderSecondary) : palette.borderSecondary;
 
   return {
     algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
     token: {
       colorPrimary: primary,
       colorInfo: primary,
+      colorLink: isDark ? DARK_COLORS.link : LIGHT_COLORS.link,
+      colorLinkHover: isDark ? '#9ec0ff' : '#1d4ed8',
+      colorLinkActive: isDark ? '#5b8ff9' : '#1e40af',
       colorSuccess: palette.success,
       colorWarning: palette.warning,
       colorError: palette.error,
@@ -66,15 +90,16 @@ export function buildAdminTheme(isDark: boolean, _tokens?: Record<string, string
       colorErrorBg: isDark ? 'rgba(239, 68, 68, 0.18)' : '#fef2f2',
       colorErrorBorder: isDark ? 'rgba(248, 113, 113, 0.45)' : '#fca5a5',
       colorErrorText: isDark ? '#f87171' : '#dc2626',
-      colorBgLayout: palette.bgLayout,
-      colorBgContainer: palette.bgContainer,
+      colorBgLayout: bgLayout,
+      colorBgContainer: bgContainer,
+      colorBgElevated: isDark ? DARK_COLORS.bgElevated : '#ffffff',
       colorFillAlter: palette.bgSubtle,
       colorText: palette.text,
       colorTextSecondary: palette.textSecondary,
       colorTextTertiary: palette.textTertiary,
       colorTextQuaternary: palette.textQuaternary,
       colorBorder: palette.border,
-      colorBorderSecondary: palette.borderSecondary,
+      colorBorderSecondary: borderSecondary,
       fontSize: 13,
       fontSizeSM: 12,
       fontSizeLG: 15,
@@ -100,12 +125,12 @@ export function buildAdminTheme(isDark: boolean, _tokens?: Record<string, string
         headerHeightSM: 40,
       },
       Table: {
-        headerBg: palette.bgSubtle,
-        headerColor: palette.textSecondary,
-        rowHoverBg: palette.bgSubtle,
-        rowSelectedBg: isDark ? 'rgba(59, 130, 246, 0.16)' : '#eff6ff',
-        rowSelectedHoverBg: isDark ? 'rgba(59, 130, 246, 0.24)' : '#dbeafe',
-        borderColor: palette.borderSecondary,
+        headerBg: isDark ? '#1b1b1e' : LIGHT_COLORS.bgSubtle,
+        headerColor: isDark ? palette.textSecondary : LIGHT_COLORS.textTertiary,
+        rowHoverBg: isDark ? '#222226' : '#f8f8f9',
+        rowSelectedBg: isDark ? '#27272c' : '#f4f4f5',
+        rowSelectedHoverBg: isDark ? '#2e2e34' : '#ededef',
+        borderColor: isDark ? '#252529' : '#ececee',
         borderRadiusLG: 12,
         cellPaddingBlock: 10,
         cellPaddingInline: 12,
@@ -114,7 +139,7 @@ export function buildAdminTheme(isDark: boolean, _tokens?: Record<string, string
       },
       Form: {
         labelFontSize: 12,
-        labelColor: isDark ? '#cbd5e1' : '#334155',
+        labelColor: isDark ? '#a1a1aa' : '#52525b',
         verticalLabelPadding: '0 0 6px',
         itemMarginBottom: 14,
       },
@@ -125,21 +150,77 @@ export function buildAdminTheme(isDark: boolean, _tokens?: Record<string, string
       Button: {
         borderRadius: 8,
         borderRadiusSM: 6,
-        fontWeight: 400,
+        fontWeight: 500,
         primaryShadow: 'none',
         defaultShadow: 'none',
         dangerShadow: 'none',
         paddingInline: 14,
+        ...(isDark
+          ? {
+              colorPrimary: DARK_COLORS.primaryBtn,
+              colorPrimaryHover: '#ffffff',
+              colorPrimaryActive: '#d4d4d8',
+              primaryColor: DARK_COLORS.primaryBtnText,
+              defaultBg: '#202024',
+              defaultBorderColor: '#323238',
+              defaultColor: '#e4e4e7',
+              defaultHoverBg: '#2a292e',
+              defaultHoverBorderColor: '#45454d',
+              defaultHoverColor: '#ffffff',
+            }
+          : {
+              colorPrimary: LIGHT_COLORS.primaryBtn,
+              colorPrimaryHover: LIGHT_COLORS.primaryBtnHover,
+              colorPrimaryActive: LIGHT_COLORS.primaryBtnActive,
+              primaryColor: LIGHT_COLORS.primaryBtnText,
+              defaultBg: '#ffffff',
+              defaultBorderColor: '#e4e4e7',
+              defaultColor: '#18181b',
+              defaultHoverBg: '#f4f4f5',
+              defaultHoverBorderColor: '#d4d4d8',
+              defaultHoverColor: '#09090b',
+            }),
       },
-      Input: { borderRadius: 8, borderRadiusSM: 6 },
-      InputNumber: { borderRadius: 8, borderRadiusSM: 6 },
-      Select: { borderRadius: 8, borderRadiusSM: 6 },
-      DatePicker: { borderRadius: 8, borderRadiusSM: 6 },
+      Input: {
+        borderRadius: 8,
+        borderRadiusSM: 6,
+        ...(isDark
+          ? { colorBgContainer: DARK_COLORS.bgInput, colorBorder: DARK_COLORS.border }
+          : { colorBgContainer: '#ffffff', colorBorder: '#e4e4e7' }),
+      },
+      InputNumber: {
+        borderRadius: 8,
+        borderRadiusSM: 6,
+        ...(isDark
+          ? { colorBgContainer: DARK_COLORS.bgInput, colorBorder: DARK_COLORS.border }
+          : { colorBgContainer: '#ffffff', colorBorder: '#e4e4e7' }),
+      },
+      Select: {
+        borderRadius: 8,
+        borderRadiusSM: 6,
+        ...(isDark
+          ? { colorBgContainer: DARK_COLORS.bgInput, colorBorder: DARK_COLORS.border }
+          : { colorBgContainer: '#ffffff', colorBorder: '#e4e4e7' }),
+      },
+      DatePicker: {
+        borderRadius: 8,
+        borderRadiusSM: 6,
+        ...(isDark
+          ? { colorBgContainer: DARK_COLORS.bgInput, colorBorder: DARK_COLORS.border }
+          : { colorBgContainer: '#ffffff', colorBorder: '#e4e4e7' }),
+      },
       Tag: {
         borderRadiusSM: 6,
-        defaultBg: palette.bgMuted,
-        defaultColor: palette.textSecondary,
+        defaultBg: isDark ? '#242428' : '#f4f4f5',
+        defaultColor: isDark ? '#c4c4cc' : '#52525b',
         fontSizeSM: 12,
+      },
+      Layout: {
+        siderBg: isDark ? DARK_COLORS.bgSidebar : LIGHT_COLORS.bgSidebar,
+        headerBg: isDark ? DARK_COLORS.bgSidebar : LIGHT_COLORS.bgContainer,
+        bodyBg: bgLayout,
+        triggerBg: isDark ? '#1c1c20' : LIGHT_COLORS.bgSidebar,
+        triggerColor: isDark ? '#a1a1aa' : LIGHT_COLORS.textTertiary,
       },
       Menu: {
         itemBorderRadius: 8,
@@ -148,18 +229,40 @@ export function buildAdminTheme(isDark: boolean, _tokens?: Record<string, string
         fontSize: 13,
         groupTitleFontSize: 11,
         activeBarBorderWidth: 0,
-        itemSelectedBg: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(22, 119, 255, 0.08)',
-        itemSelectedColor: primary,
+        itemBg: 'transparent',
+        subMenuItemBg: 'transparent',
+        itemColor: '#52525b',
+        itemHoverBg: '#f4f4f5',
+        itemHoverColor: '#18181b',
+        itemSelectedBg: isDark ? '#2a292e' : '#f0f0f2',
+        itemSelectedColor: isDark ? '#f4f4f5' : '#18181b',
+        groupTitleColor: '#a1a1aa',
+        darkItemBg: 'transparent',
+        darkSubMenuItemBg: 'transparent',
+        darkItemHoverBg: '#232327',
+        darkItemHoverColor: '#f4f4f5',
+        darkItemSelectedBg: '#2a292e',
+        darkItemSelectedColor: '#f4f4f5',
+        darkItemColor: '#a1a1aa',
+        darkGroupTitleColor: '#71717a',
       },
-      Drawer: { paddingLG: 20 },
-      Modal: { borderRadiusLG: 12, titleFontSize: 15 },
+      Drawer: {
+        paddingLG: 20,
+        ...(isDark ? { colorBgElevated: DARK_COLORS.bgElevated } : {}),
+      },
+      Modal: {
+        borderRadiusLG: 12,
+        titleFontSize: 15,
+        ...(isDark ? { contentBg: DARK_COLORS.bgElevated, headerBg: DARK_COLORS.bgElevated } : {}),
+      },
       Descriptions: { titleMarginBottom: 12, labelBg: palette.bgSubtle },
       Segmented: {
         borderRadius: 8,
         borderRadiusSM: 6,
-        itemSelectedBg: palette.bgContainer,
-        itemSelectedColor: palette.text,
-        trackBg: palette.bgMuted,
+        itemSelectedBg: isDark ? '#323136' : '#ffffff',
+        itemSelectedColor: isDark ? '#f4f4f5' : '#18181b',
+        itemColor: isDark ? '#a1a1aa' : '#71717a',
+        trackBg: isDark ? '#1d1d20' : '#f4f4f5',
       },
     },
   };

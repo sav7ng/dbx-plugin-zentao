@@ -14,15 +14,6 @@ export interface Messages {
   navTasks: string;
   navBugs: string;
   navMcp: string;
-  readOnly: string;
-  writeUnlocked: string;
-  switchWritable: string;
-  switchReadOnly: string;
-  unlockTitle: string;
-  unlockContent: string;
-  unlockConfirm: string;
-  unlockCancel: string;
-  writeBanner: string;
   refresh: string;
   relogin: string;
   noConnection: string;
@@ -83,15 +74,6 @@ const zhCN: Messages = {
   navTasks: '任务管理',
   navBugs: 'Bug 跟踪',
   navMcp: '连接与 MCP',
-  readOnly: '只读保护中',
-  writeUnlocked: '编辑已解锁',
-  switchWritable: '可写',
-  switchReadOnly: '只读',
-  unlockTitle: '解除只读保护？',
-  unlockContent: '开启编辑模式后，可以创建、编辑、流转待办/需求/任务/Bug、登记工时及删除记录。所有操作会实时写入当前禅道实例。',
-  unlockConfirm: '确认开启编辑模式',
-  unlockCancel: '保持只读',
-  writeBanner: '当前已解除只读保护：所有新增、修改、状态流转、工时登记与删除操作都会实时生效于当前禅道实例。',
   refresh: '刷新',
   relogin: '重新登录',
   noConnection: '尚未绑定禅道连接',
@@ -152,15 +134,6 @@ const en: Messages = {
   navTasks: 'Tasks',
   navBugs: 'Bugs',
   navMcp: 'Connection & MCP',
-  readOnly: 'Read-only',
-  writeUnlocked: 'Write enabled',
-  switchWritable: 'Write',
-  switchReadOnly: 'RO',
-  unlockTitle: 'Unlock write mode?',
-  unlockContent: 'Enabling write mode allows creating, editing, transitioning todos/stories/tasks/bugs, logging workhours, and deleting records directly on the connected ZenTao instance.',
-  unlockConfirm: 'Enable Write Mode',
-  unlockCancel: 'Stay Read-only',
-  writeBanner: 'Write mode is active: all mutations, transitions, workhour entries, and deletions apply immediately to the connected ZenTao instance.',
   refresh: 'Refresh',
   relogin: 'Re-login',
   noConnection: 'No ZenTao connection bound',

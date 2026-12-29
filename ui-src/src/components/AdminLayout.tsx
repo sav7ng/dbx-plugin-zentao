@@ -1,17 +1,14 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Badge,
   Breadcrumb,
   Button,
   Divider,
+  Dropdown,
   Flex,
   Layout,
   Menu,
-  Modal,
   Space,
-  Switch,
-  Tag,
   Tooltip,
   Typography,
   message,
@@ -24,18 +21,19 @@ import {
   BugOutlined,
   CheckSquareOutlined,
   DashboardOutlined,
+  DesktopOutlined,
   FileTextOutlined,
   GithubOutlined,
   HistoryOutlined,
   HomeOutlined,
-  LockOutlined,
+  MoonOutlined,
   ProjectOutlined,
   ReloadOutlined,
-  UnlockOutlined,
+  SunOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { openExternalUrl } from '../bridge/dbx';
-import { useWorkbench } from '../context/WorkbenchContext';
+import { useWorkbench, type ThemeMode } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
 import { MessageBellPopover } from './MessageBellPopover';
 import { UserProfilePopover } from './UserProfilePopover';
@@ -54,10 +52,33 @@ export const AdminLayout: React.FC = () => {
     connectionName,
     status,
     unreadMessageCount,
-    writeMode,
-    setWriteMode,
+    isDark,
+    hostAppearance,
+    themeMode,
+    setThemeMode,
     triggerRefresh,
   } = useWorkbench();
+
+  const themeMenuItems: MenuProps['items'] = [
+    {
+      key: 'auto',
+      icon: <DesktopOutlined />,
+      label:
+        locale === 'en'
+          ? `Follow DBX (${hostAppearance === 'dark' ? 'Dark' : 'Light'})${themeMode === 'auto' ? ' ✓' : ''}`
+          : `跟随 DBX（${hostAppearance === 'dark' ? '深色' : '浅色'}）${themeMode === 'auto' ? ' ✓' : ''}`,
+    },
+    {
+      key: 'light',
+      icon: <SunOutlined />,
+      label: `${locale === 'en' ? 'Light mode' : '浅色模式'}${themeMode === 'light' ? ' ✓' : ''}`,
+    },
+    {
+      key: 'dark',
+      icon: <MoonOutlined />,
+      label: `${locale === 'en' ? 'Dark mode' : '深色模式'}${themeMode === 'dark' ? ' ✓' : ''}`,
+    },
+  ];
 
   const pluginVersion = __PLUGIN_VERSION__;
   const pluginSource = __PLUGIN_SOURCE__;
@@ -121,21 +142,6 @@ export const AdminLayout: React.FC = () => {
     },
   ];
 
-  const handleToggleWriteMode = (checked: boolean) => {
-    if (!checked) {
-      setWriteMode(false);
-      return;
-    }
-    Modal.confirm({
-      title: t.unlockTitle,
-      content: t.unlockContent,
-      okText: t.unlockConfirm,
-      cancelText: t.unlockCancel,
-      okButtonProps: { danger: true },
-      onOk: () => setWriteMode(true),
-    });
-  };
-
   const handleRefresh = () => {
     setSpinning(true);
     triggerRefresh();
@@ -157,9 +163,9 @@ export const AdminLayout: React.FC = () => {
         collapsed={collapsed}
         onCollapse={setCollapsed}
         width={216}
-        theme="light"
+        theme={isDark ? 'dark' : 'light'}
         style={{
-          background: 'var(--zt-bg-surface)',
+          background: 'var(--zt-bg-sidebar, var(--zt-bg-surface))',
           borderRight: `1px solid ${token.colorBorderSecondary}`,
           position: 'sticky',
           top: 0,
@@ -208,6 +214,7 @@ export const AdminLayout: React.FC = () => {
           </Flex>
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
             <Menu
+              theme={isDark ? 'dark' : 'light'}
               mode="inline"
               selectedKeys={[selectedRoute]}
               items={menuItems}
@@ -346,20 +353,30 @@ export const AdminLayout: React.FC = () => {
             </Flex>
 
             <Space size={SPACE.xs} style={{ flexShrink: 0 }}>
-              <Tag
-                color={writeMode ? 'warning' : 'default'}
-                icon={writeMode ? <UnlockOutlined /> : <LockOutlined />}
-                style={{ margin: 0, borderRadius: 999, paddingInline: 10 }}
+              <Dropdown
+                trigger={['click']}
+                placement="bottomRight"
+                menu={{
+                  items: themeMenuItems,
+                  selectedKeys: [themeMode],
+                  onClick: ({ key }) => setThemeMode(key as ThemeMode),
+                }}
               >
-                {writeMode ? t.writeUnlocked : t.readOnly}
-              </Tag>
-              <Switch
-                checked={writeMode}
-                onChange={handleToggleWriteMode}
-                checkedChildren={t.switchWritable}
-                unCheckedChildren={t.switchReadOnly}
-              />
-              <Divider type="vertical" style={{ margin: '0 2px' }} />
+                <Tooltip
+                  title={
+                    themeMode === 'auto'
+                      ? (locale === 'en' ? 'Theme: Follow DBX' : '主题：跟随 DBX')
+                      : themeMode === 'dark'
+                        ? (locale === 'en' ? 'Theme: Dark' : '主题：深色')
+                        : (locale === 'en' ? 'Theme: Light' : '主题：浅色')
+                  }
+                >
+                  <Button
+                    icon={isDark ? <MoonOutlined /> : <SunOutlined />}
+                    aria-label={locale === 'en' ? 'Switch theme' : '切换主题'}
+                  />
+                </Tooltip>
+              </Dropdown>
               <Tooltip title={t.refresh}>
                 <Button icon={<ReloadOutlined spin={spinning} />} onClick={handleRefresh}>
                   {t.refresh}
@@ -371,13 +388,8 @@ export const AdminLayout: React.FC = () => {
           </Flex>
         </Header>
 
-        <Content style={{ padding: '20px 24px 28px' }}>
+        <Content className="zt-content-canvas" style={{ padding: '20px 24px 28px' }}>
           <div style={{ maxWidth: 1440, margin: '0 auto' }}>
-            <div className={`zt-banner-collapse ${writeMode ? 'zt-banner-collapse--open' : ''}`}>
-              <div className="zt-banner-collapse-inner">
-                <Alert type="warning" showIcon message={t.writeBanner} />
-              </div>
-            </div>
             <Outlet />
           </div>
         </Content>

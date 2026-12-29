@@ -11,6 +11,7 @@ import {
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { MyDashboardData } from '../types/zentao';
 import { AnimatedNumber } from './AnimatedNumber';
+import { formatUserRole } from '../utils/zentaoEnums';
 
 interface DashboardGreetingBannerProps {
   data: MyDashboardData | null;
@@ -293,12 +294,15 @@ export const DashboardGreetingBanner: React.FC<DashboardGreetingBannerProps> = (
 
   return (
     <div className="zt-greeting-banner">
-      <Flex align="flex-start" justify="space-between" gap={16} wrap="wrap">
-        <div style={{ minWidth: 240, flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Flex align="center" justify="space-between" gap={20} wrap="wrap">
+        <div style={{ minWidth: 260, flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <Flex align="center" gap={10} wrap="wrap">
-            <h1 className="zt-page-title" style={{ margin: 0 }}>
-              {greetingLine}
-            </h1>
+            <Typography.Text
+              className="tabular-nums mono-text"
+              style={{ fontSize: 12.5, color: 'var(--zt-text-tertiary)' }}
+            >
+              {timeText}
+            </Typography.Text>
             <Tag
               color={slot.badgeColor}
               icon={renderSlotIcon(slot.icon)}
@@ -306,64 +310,66 @@ export const DashboardGreetingBanner: React.FC<DashboardGreetingBannerProps> = (
             >
               {isEn ? slot.badgeEn : slot.badgeZh}
             </Tag>
-            <Typography.Text
-              className="tabular-nums mono-text"
-              style={{ fontSize: 12, color: 'var(--zt-text-tertiary)' }}
-            >
-              {timeText}
-            </Typography.Text>
-          </Flex>
-
-          <Flex align="center" gap={6} wrap="wrap">
-            <Typography.Text style={{ fontSize: 13, color: 'var(--zt-text-secondary)' }}>
-              {activeTip}
-            </Typography.Text>
-            <Tooltip title={isEn ? 'Next tip' : '换一条提醒'}>
-              <Button
-                type="text"
-                size="small"
-                icon={<SyncOutlined style={{ fontSize: 12 }} />}
-                onClick={() => setTipOffset((n) => n + 1)}
-                style={{ width: 22, height: 22, minWidth: 22, color: 'var(--zt-text-tertiary)' }}
-              />
-            </Tooltip>
-          </Flex>
-
-          <Space size={8} wrap>
             {profile?.account && (
               <Typography.Text className="mono-text" style={{ fontSize: 12, color: 'var(--zt-text-tertiary)' }}>
-                @{profile.account}{profile.role ? ` · ${profile.role}` : ''}
+                @{profile.account}{profile.role ? ` · ${formatUserRole(profile.role, locale)}` : ''}
               </Typography.Text>
             )}
-            {data && workload.total > 0 && workload.openCount > 0 && (
-              <Tag color="blue" style={{ margin: 0, fontSize: 11.5 }}>
-                {isEn ? (
-                  <>
-                    <AnimatedNumber value={workload.openCount} duration={460} bounceOnChange={false} /> open tasks
-                  </>
-                ) : (
-                  <>
-                    待完成任务 <AnimatedNumber value={workload.openCount} duration={460} bounceOnChange={false} /> 项
-                  </>
+          </Flex>
+
+          <h1 className="zt-hero-title">
+            {greetingLine}
+          </h1>
+
+          <Flex align="center" gap={12} wrap="wrap">
+            <Flex align="center" gap={6}>
+              <Typography.Text style={{ fontSize: 14, lineHeight: 1.6, color: 'var(--zt-text-secondary)' }}>
+                {activeTip}
+              </Typography.Text>
+              <Tooltip title={isEn ? 'Next tip' : '换一条提醒'}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<SyncOutlined style={{ fontSize: 12 }} />}
+                  onClick={() => setTipOffset((n) => n + 1)}
+                  style={{ width: 24, height: 24, minWidth: 24, color: 'var(--zt-text-tertiary)' }}
+                />
+              </Tooltip>
+            </Flex>
+
+            {data && workload.total > 0 && (
+              <Space size={8} wrap>
+                {workload.openCount > 0 && (
+                  <Tag color="blue" style={{ margin: 0, fontSize: 12, borderRadius: 999, paddingInline: 10 }}>
+                    {isEn ? (
+                      <>
+                        <AnimatedNumber value={workload.openCount} duration={460} bounceOnChange={false} /> open tasks
+                      </>
+                    ) : (
+                      <>
+                        待完成任务 <AnimatedNumber value={workload.openCount} duration={460} bounceOnChange={false} /> 项
+                      </>
+                    )}
+                  </Tag>
                 )}
-              </Tag>
+                {workload.dueCount > 0 && (
+                  <Tag color="error" style={{ margin: 0, fontSize: 12, borderRadius: 999, paddingInline: 10 }}>
+                    {isEn
+                      ? `${workload.dueCount} due today/overdue`
+                      : `今日到期/已逾期 ${workload.dueCount} 项`}
+                  </Tag>
+                )}
+                {workload.openCount === 0 && (
+                  <Tag color="success" icon={<CheckCircleOutlined />} style={{ margin: 0, fontSize: 12, borderRadius: 999, paddingInline: 10 }}>
+                    {isEn ? 'All listed tasks completed!' : '当前列表任务已全部完成！'}
+                  </Tag>
+                )}
+              </Space>
             )}
-            {data && workload.dueCount > 0 && (
-              <Tag color="error" style={{ margin: 0, fontSize: 11.5 }}>
-                {isEn
-                  ? `${workload.dueCount} due today/overdue`
-                  : `今日到期/已逾期 ${workload.dueCount} 项`}
-              </Tag>
-            )}
-            {data && workload.total > 0 && workload.openCount === 0 && (
-              <Tag color="success" icon={<CheckCircleOutlined />} style={{ margin: 0, fontSize: 11.5 }}>
-                {isEn ? 'All listed tasks completed!' : '当前列表任务已全部完成！'}
-              </Tag>
-            )}
-          </Space>
+          </Flex>
         </div>
 
-        {extra && <div style={{ flexShrink: 0 }}>{extra}</div>}
+        {extra && <div style={{ flexShrink: 0, paddingTop: 4 }}>{extra}</div>}
       </Flex>
     </div>
   );

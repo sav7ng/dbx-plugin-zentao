@@ -4,7 +4,7 @@
   "id": "io.github.sav7ng.zentao",
   "name": "ZenTao",
   "icon": "assets/plugin.svg",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "sav7ng",
   "description": "ZenTao Open Source 20.4+ console and MCP bridge inside DBX: My Dashboard, Todos, Products, Stories, Projects, Executions, Tasks with workhour logging, and Bugs.",
   "source": "https://github.com/sav7ng/dbx-plugin-zentao",

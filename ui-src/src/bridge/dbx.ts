@@ -33,6 +33,40 @@ export function getBridge(): DBXPluginAPI | undefined {
   return window.dbxPlugin;
 }
 
+function normalizeAppearance(raw?: string): 'light' | 'dark' | null {
+  const v = (raw || '').trim().toLowerCase();
+  if (v === 'dark') return 'dark';
+  if (v === 'light') return 'light';
+  return null;
+}
+
+export function hasExplicitHostTheme(): boolean {
+  if (normalizeAppearance(window.dbxPlugin?.theme?.appearance)) return true;
+  if (normalizeAppearance(document.documentElement.dataset.dbxTheme)) return true;
+  if (normalizeAppearance(document.documentElement.getAttribute('data-dbx-theme') || undefined)) return true;
+  return false;
+}
+
+export function readHostAppearance(
+  explicit?: string | { appearance?: string; tokens?: Record<string, string> },
+): DBXThemePayload {
+  const explicitAppearance = typeof explicit === 'string' ? explicit : explicit?.appearance;
+  const explicitTokens = typeof explicit === 'object' && explicit ? explicit.tokens : undefined;
+  const tokens = explicitTokens || window.dbxPlugin?.theme?.tokens;
+
+  const detected =
+    normalizeAppearance(explicitAppearance) ||
+    normalizeAppearance(window.dbxPlugin?.theme?.appearance) ||
+    normalizeAppearance(document.documentElement.dataset.dbxTheme) ||
+    normalizeAppearance(document.documentElement.getAttribute('data-dbx-theme') || undefined) ||
+    (document.documentElement.classList.contains('dark') ? 'dark' : null) ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light');
+
+  return { appearance: detected, tokens };
+}
+
 export async function waitForHost(): Promise<{
   context: Record<string, unknown>;
   locale: string;
@@ -43,14 +77,14 @@ export async function waitForHost(): Promise<{
     return {
       context: {},
       locale: 'zh-CN',
-      theme: { appearance: 'light' },
+      theme: readHostAppearance(),
     };
   }
   await bridge.ready;
   return {
     context: bridge.context || {},
     locale: bridge.locale || 'zh-CN',
-    theme: bridge.theme || { appearance: 'light' },
+    theme: readHostAppearance(bridge.theme),
   };
 }
 

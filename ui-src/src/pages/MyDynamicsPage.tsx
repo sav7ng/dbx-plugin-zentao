@@ -33,6 +33,7 @@ import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { DynamicItem, MyDynamicsResult } from '../types/zentao';
+import { formatActionLabel } from '../utils/zentaoEnums';
 
 type PeriodKey = 'all' | 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth';
 
@@ -338,7 +339,7 @@ export const MyDynamicsPage: React.FC = () => {
                                     {item.actorName || item.actor}
                                   </Typography.Text>
                                   <Typography.Text type="secondary" style={{ fontSize: 12.5 }}>
-                                    {item.actionLabel || item.action}
+                                    {item.actionLabel || formatActionLabel(item.action, locale)}
                                   </Typography.Text>
                                 </Space>
                               </div>
@@ -364,7 +365,7 @@ export const MyDynamicsPage: React.FC = () => {
                                     color={visual.tagColor}
                                     style={{ margin: 0, fontSize: 11.5, borderRadius: 999, paddingInline: 8 }}
                                   >
-                                    {item.actionLabel || item.action}
+                                    {item.actionLabel || formatActionLabel(item.action, locale)}
                                   </Tag>
                                   {item.objectLabel && (
                                     <Tag style={{ margin: 0, fontSize: 11.5 }}>

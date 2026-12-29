@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { invokeRPC, storageGet, storageSet, waitForHost } from '../bridge/dbx';
+import { hasExplicitHostTheme, invokeRPC, readHostAppearance, storageGet, storageSet, waitForHost } from '../bridge/dbx';
 import { getMessages, normalizeLocale } from '../i18n/messages';
 import type { LocaleKey, Messages } from '../i18n/messages';
 import type { ChannelStatus, MessageUnreadCount, Product, Project, UserSummary } from '../types/zentao';
+
+export type ThemeMode = 'auto' | 'light' | 'dark';
 
 interface WorkbenchContextValue {
   ready: boolean;
@@ -11,9 +13,10 @@ interface WorkbenchContextValue {
   locale: LocaleKey;
   t: Messages;
   isDark: boolean;
+  hostAppearance: 'light' | 'dark';
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
   themeTokens: Record<string, string>;
-  writeMode: boolean;
-  setWriteMode: (enabled: boolean) => void;
   refreshTick: number;
   triggerRefresh: () => void;
   status: ChannelStatus | null;
@@ -38,9 +41,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [connectionId, setConnectionId] = useState('');
   const [connectionName, setConnectionName] = useState('');
   const [locale, setLocale] = useState<LocaleKey>('zh-CN');
-  const [isDark, setIsDark] = useState(false);
+  const [hostAppearance, setHostAppearance] = useState<'light' | 'dark'>(() => readHostAppearance().appearance);
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('auto');
   const [themeTokens, setThemeTokens] = useState<Record<string, string>>({});
-  const [writeMode, setWriteMode] = useState(false);
+  const isDark = themeMode === 'auto' ? hostAppearance === 'dark' : themeMode === 'dark';
   const [refreshTick, setRefreshTick] = useState(0);
   const [status, setStatus] = useState<ChannelStatus | null>(null);
   const [statusError, setStatusError] = useState('');
@@ -50,19 +54,36 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [pendingExecutionNav, setPendingExecutionNav] = useState<{ projectId: number; executionId: number; taskId?: number } | null>(null);
 
-  const applyTheme = useCallback((appearance?: string, tokens?: Record<string, string>) => {
-    const dark = appearance === 'dark';
-    setIsDark(dark);
-    if (tokens) setThemeTokens(tokens);
-    document.documentElement.setAttribute('data-zt-theme', dark ? 'dark' : 'light');
+  const applyHostTheme = useCallback((explicit?: string | { appearance?: string; tokens?: Record<string, string> }) => {
+    const resolved = readHostAppearance(explicit);
+    setHostAppearance(resolved.appearance);
+    if (resolved.tokens) setThemeTokens(resolved.tokens);
+  }, []);
+
+  const setThemeMode = useCallback((mode: ThemeMode) => {
+    setThemeModeState(mode);
+    void storageSet('global:themeMode', mode);
   }, []);
 
   useEffect(() => {
+    const attr = isDark ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-zt-theme', attr);
+    document.documentElement.style.colorScheme = attr;
+  }, [isDark]);
+
+  useEffect(() => {
     let mounted = true;
+    void storageGet<ThemeMode>('global:themeMode').then((saved) => {
+      if (!mounted) return;
+      if (saved === 'auto' || saved === 'light' || saved === 'dark') {
+        setThemeModeState(saved);
+      }
+    });
+
     waitForHost().then((init) => {
       if (!mounted) return;
       setLocale(normalizeLocale(init.locale));
-      applyTheme(init.theme?.appearance, init.theme?.tokens);
+      applyHostTheme(init.theme);
       const ctx = init.context || {};
       const cid = String(ctx.connectionId || '');
       setConnectionId(cid);
@@ -71,11 +92,58 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
 
     const onEnv = (event: Event) => {
-      const detail = (event as CustomEvent<{ locale?: string; theme?: { appearance?: string; tokens?: Record<string, string> } }>).detail;
+      const detail = (event as CustomEvent<{
+        locale?: string;
+        appearance?: string;
+        theme?: string | { appearance?: string; tokens?: Record<string, string> };
+      }>).detail;
       if (detail?.locale) setLocale(normalizeLocale(detail.locale));
-      if (detail?.theme) applyTheme(detail.theme.appearance, detail.theme.tokens);
+      if (detail?.theme || detail?.appearance) {
+        applyHostTheme(detail.theme ?? detail.appearance);
+      } else {
+        applyHostTheme();
+      }
     };
     window.addEventListener('dbx-plugin-env', onEnv);
+
+    const observer = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(() => {
+          if (!mounted) return;
+          applyHostTheme();
+        })
+      : null;
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-dbx-theme', 'class'],
+    });
+
+    const offEvent = window.dbxPlugin?.onEvent?.((evt) => {
+      if (!mounted || !evt || typeof evt !== 'object') return;
+      const rec = evt as {
+        locale?: string;
+        appearance?: string;
+        theme?: string | { appearance?: string; tokens?: Record<string, string> };
+        detail?: {
+          locale?: string;
+          appearance?: string;
+          theme?: string | { appearance?: string; tokens?: Record<string, string> };
+        };
+      };
+      const payload = rec.detail || rec;
+      if (payload.locale) setLocale(normalizeLocale(payload.locale));
+      if (payload.theme || payload.appearance) {
+        applyHostTheme(payload.theme ?? payload.appearance);
+      }
+    });
+
+    const media = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      if (!mounted || hasExplicitHostTheme()) return;
+      setHostAppearance(e.matches ? 'dark' : 'light');
+    };
+    media?.addEventListener?.('change', onMediaChange);
 
     const offCtx = window.dbxPlugin?.onContext?.((nextCtx) => {
       if (!mounted || !nextCtx) return;
@@ -86,9 +154,12 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => {
       mounted = false;
       window.removeEventListener('dbx-plugin-env', onEnv);
+      observer?.disconnect();
+      media?.removeEventListener?.('change', onMediaChange);
+      offEvent?.();
       offCtx?.();
     };
-  }, [applyTheme]);
+  }, [applyHostTheme]);
 
   const refreshUnreadMessages = useCallback(async () => {
     if (!connectionId) return;
@@ -158,9 +229,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       locale,
       t,
       isDark,
+      hostAppearance,
+      themeMode,
+      setThemeMode,
       themeTokens,
-      writeMode,
-      setWriteMode,
       refreshTick,
       triggerRefresh,
       status,
@@ -184,8 +256,10 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       locale,
       t,
       isDark,
+      hostAppearance,
+      themeMode,
+      setThemeMode,
       themeTokens,
-      writeMode,
       refreshTick,
       triggerRefresh,
       status,

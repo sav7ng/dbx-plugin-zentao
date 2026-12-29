@@ -10,7 +10,6 @@ import {
   Form,
   Input,
   InputNumber,
-  Modal,
   Popconfirm,
   Row,
   Select,
@@ -27,14 +26,15 @@ import {
   PauseCircleOutlined,
   PlayCircleOutlined,
   RollbackOutlined,
-  UnlockOutlined,
 } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { Task } from '../types/zentao';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
+import { formatTaskType } from '../utils/zentaoEnums';
 import { ActionHistoryList } from './ActionHistoryList';
 import { CopyableId } from './CopyableId';
+import { StringDatePicker, todayLocal } from './DateInputs';
 import { SafeHtml } from './SafeHtml';
 import { PriorityTag, StatusTag } from './StatusTag';
 
@@ -77,7 +77,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onChanged,
   onOpenInTasks,
 }) => {
-  const { connectionId, locale, t, writeMode, setWriteMode, status } = useWorkbench();
+  const { connectionId, locale, t, status } = useWorkbench();
   const isEn = locale === 'en';
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -128,7 +128,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       });
       workhourForm.resetFields();
       workhourForm.setFieldsValue({
-        date: new Date().toISOString().slice(0, 10),
+        date: todayLocal(),
         consumed: 1,
         left: Math.max(0, (task.left || 0) - 1),
       });
@@ -164,17 +164,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
     }
   }, [taskId, initialAction, loadTask]);
 
-  const handleUnlockWriteMode = () => {
-    Modal.confirm({
-      title: t.unlockTitle,
-      content: t.unlockContent,
-      okText: t.unlockConfirm,
-      cancelText: t.unlockCancel,
-      okButtonProps: { danger: true },
-      onOk: () => setWriteMode(true),
-    });
-  };
-
   const selectQuickAction = (action: string) => {
     if (!detail) return;
     const currentAssignee = transForm.getFieldValue('assignedTo') as string | undefined;
@@ -187,7 +176,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   };
 
   const handleTransition = async () => {
-    if (!detail || !writeMode) return;
+    if (!detail) return;
     try {
       const vals = await transForm.validateFields();
       setSubmitting(true);
@@ -213,7 +202,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   };
 
   const handleRecordWorkhour = async () => {
-    if (!detail || !writeMode) return;
+    if (!detail) return;
     try {
       const vals = await workhourForm.validateFields();
       setRecording(true);
@@ -233,7 +222,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   };
 
   const handleDelete = async () => {
-    if (!detail || !writeMode) return;
+    if (!detail) return;
     try {
       await invokeRPC('zentao/tasks/delete', { connectionId, id: detail.id });
       message.success(isEn ? 'Deleted' : '任务已删除');
@@ -307,8 +296,8 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 {isEn ? 'Go to Execution' : '前往所属执行'}
               </Button>
             )}
-            <Popconfirm title={t.confirmDelete} disabled={!writeMode} onConfirm={() => void handleDelete()}>
-              <Button danger size="small" icon={<DeleteOutlined />} disabled={!writeMode}>
+            <Popconfirm title={t.confirmDelete} onConfirm={() => void handleDelete()}>
+              <Button danger size="small" icon={<DeleteOutlined />}>
                 {t.delete}
               </Button>
             </Popconfirm>
@@ -320,23 +309,10 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
         {detail && (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            {!writeMode && (
-              <Alert
-                type="warning"
-                showIcon
-                message={isEn ? 'Read-only protection is enabled.' : '当前处于只读保护模式，解锁后可直接完成或流转任务。'}
-                action={
-                  <Button size="small" icon={<UnlockOutlined />} onClick={handleUnlockWriteMode}>
-                    {isEn ? 'Unlock' : '解除只读'}
-                  </Button>
-                }
-              />
-            )}
-
             <Descriptions bordered size="small" column={3}>
               <Descriptions.Item label={t.status}><StatusTag status={detail.status} locale={locale} /></Descriptions.Item>
               <Descriptions.Item label={t.priority}><PriorityTag pri={detail.pri} /></Descriptions.Item>
-              <Descriptions.Item label={t.type}>{detail.type}</Descriptions.Item>
+              <Descriptions.Item label={t.type}>{formatTaskType(detail.type, locale)}</Descriptions.Item>
               <Descriptions.Item label={t.assignee}>{detail.assignedName || detail.assignedTo || '-'}</Descriptions.Item>
               <Descriptions.Item label={t.estimate}>{detail.estimate}h</Descriptions.Item>
               <Descriptions.Item label={t.consumed}>{detail.consumed}h / {detail.left}h</Descriptions.Item>
@@ -355,7 +331,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                     type={watchedAction === btn.key ? 'primary' : 'default'}
                     ghost={watchedAction === btn.key}
                     icon={btn.icon}
-                    disabled={!writeMode}
                     onClick={() => selectQuickAction(btn.key)}
                   >
                     {btn.label}
@@ -363,7 +338,7 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 ))}
               </Space>
 
-              <Form form={transForm} layout="vertical" disabled={!writeMode}>
+              <Form form={transForm} layout="vertical">
                 <Row gutter={12}>
                   <Col span={8}>
                     <Form.Item name="action" label={t.actions}>
@@ -410,7 +385,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <Button
                   type="primary"
                   loading={submitting}
-                  disabled={!writeMode}
                   onClick={() => void handleTransition()}
                 >
                   {submitLabel}
@@ -419,9 +393,13 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
             </Card>
 
             <Card size="small" title={<span><ClockCircleOutlined /> {t.recordWorkhour}</span>}>
-              <Form form={workhourForm} layout="vertical" disabled={!writeMode}>
+              <Form form={workhourForm} layout="vertical">
                 <Row gutter={12}>
-                  <Col span={8}><Form.Item name="date" label={isEn ? 'Date' : '日期'}><Input placeholder="YYYY-MM-DD" /></Form.Item></Col>
+                  <Col span={8}>
+                    <Form.Item name="date" label={isEn ? 'Date' : '日期'}>
+                      <StringDatePicker placeholder={isEn ? 'Select date' : '选择日期'} />
+                    </Form.Item>
+                  </Col>
                   <Col span={8}><Form.Item name="consumed" label={t.consumed} rules={[{ required: true }]}><InputNumber min={0.5} step={0.5} style={{ width: '100%' }} /></Form.Item></Col>
                   <Col span={8}><Form.Item name="left" label={t.left}><InputNumber min={0} step={0.5} style={{ width: '100%' }} /></Form.Item></Col>
                 </Row>
@@ -429,7 +407,6 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
                 <Button
                   type="primary"
                   loading={recording}
-                  disabled={!writeMode}
                   onClick={() => void handleRecordWorkhour()}
                 >
                   {t.recordWorkhour}

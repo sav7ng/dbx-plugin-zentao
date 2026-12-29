@@ -28,11 +28,19 @@ import { PageHeader } from '../components/PageHeader';
 import { SafeHtml } from '../components/SafeHtml';
 import { PriorityTag, StatusTag } from '../components/StatusTag';
 import { compareNumber, compareText } from '../utils/sort';
+import {
+  formatStoryCategory,
+  formatStoryStage,
+  getPriorityOptions,
+  getStatusFilterOptions,
+  getStoryCategoryOptions,
+  getStoryReviewResultOptions,
+} from '../utils/zentaoEnums';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { PagedResult, Story } from '../types/zentao';
 
 export const StoriesPage: React.FC = () => {
-  const { connectionId, locale, t, writeMode, refreshTick, status, products, users, remember, recall } = useWorkbench();
+  const { connectionId, locale, t, refreshTick, status, products, users, remember, recall } = useWorkbench();
   const currentAccount = status?.profile?.account || '';
   const assigneeInitRef = useRef(Boolean(currentAccount));
   const [productId, setProductId] = useState<number>(0);
@@ -117,7 +125,11 @@ export const StoriesPage: React.FC = () => {
       const st = await invokeRPC<Story>('zentao/stories/get', { connectionId, id });
       setDetail(st);
       transForm.resetFields();
-      transForm.setFieldsValue({ action: 'review', result: 'pass' });
+      transForm.setFieldsValue({
+        action: 'review',
+        result: 'pass',
+        assignedTo: (st.assignedTo && st.assignedTo !== 'closed' ? st.assignedTo : undefined) || status?.profile?.account,
+      });
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     }
@@ -127,7 +139,7 @@ export const StoriesPage: React.FC = () => {
     try {
       const vals = await form.validateFields();
       await invokeRPC('zentao/stories/create', { connectionId, product: productId, ...vals });
-      message.success('Created');
+      message.success(locale === 'en' ? 'Story created' : '需求已创建');
       setCreateOpen(false);
       form.resetFields();
       void load();
@@ -141,7 +153,7 @@ export const StoriesPage: React.FC = () => {
     try {
       const vals = await transForm.validateFields();
       await invokeRPC('zentao/stories/transition', { connectionId, id: detail.id, ...vals });
-      message.success('OK');
+      message.success(locale === 'en' ? 'Updated' : '操作成功');
       void openDetail(detail.id);
       void load();
     } catch (err) {
@@ -152,7 +164,7 @@ export const StoriesPage: React.FC = () => {
   const handleDelete = async (id: number) => {
     try {
       await invokeRPC('zentao/stories/delete', { connectionId, id });
-      message.success('Deleted');
+      message.success(locale === 'en' ? 'Story deleted' : '需求已删除');
       setDetail(null);
       void load();
     } catch (err) {
@@ -167,7 +179,7 @@ export const StoriesPage: React.FC = () => {
       <PageHeader
         title={t.navStories}
         extra={
-          <Button type="primary" icon={<PlusOutlined />} disabled={!writeMode || !productId} onClick={() => setCreateOpen(true)}>
+          <Button type="primary" icon={<PlusOutlined />} disabled={!productId} onClick={() => setCreateOpen(true)}>
             {t.create}
           </Button>
         }
@@ -189,14 +201,7 @@ export const StoriesPage: React.FC = () => {
           style={{ width: 140 }}
           value={statusFilter}
           onChange={setStatusFilter}
-          options={[
-            { value: 'all', label: t.all },
-            { value: 'draft', label: 'draft' },
-            { value: 'active', label: 'active' },
-            { value: 'reviewing', label: 'reviewing' },
-            { value: 'changed', label: 'changed' },
-            { value: 'closed', label: 'closed' },
-          ]}
+          options={getStatusFilterOptions(['draft', 'active', 'reviewing', 'changed', 'closed'], t.all, locale)}
         />
         <Select
           allowClear
@@ -238,7 +243,13 @@ export const StoriesPage: React.FC = () => {
               render: (val, row) => <a onClick={() => void openDetail(row.id)}>{val}</a>,
             },
             { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
-            { title: locale === 'en' ? 'Stage' : '阶段', dataIndex: 'stage', width: 118, sorter: (a, b) => compareText(a.stage, b.stage) },
+            {
+              title: locale === 'en' ? 'Stage' : '阶段',
+              dataIndex: 'stage',
+              width: 118,
+              sorter: (a, b) => compareText(formatStoryStage(a.stage, locale), formatStoryStage(b.stage, locale)),
+              render: (v) => formatStoryStage(v, locale),
+            },
             {
               title: t.assignee,
               dataIndex: 'assignedName',
@@ -251,12 +262,12 @@ export const StoriesPage: React.FC = () => {
         />
       </Card>
 
-      <Modal open={createOpen} title={`${t.create} Story`} onCancel={() => setCreateOpen(false)} onOk={() => void handleCreate()} width={600}>
+      <Modal open={createOpen} title={`${t.create}${locale === 'en' ? ' Story' : '需求'}`} onCancel={() => setCreateOpen(false)} onOk={() => void handleCreate()} width={600}>
         <Form form={form} layout="vertical" initialValues={{ pri: 3, category: 'feature' }}>
           <Form.Item name="title" label={t.title} rules={[{ required: true }]}><Input /></Form.Item>
           <Row gutter={12}>
-            <Col span={8}><Form.Item name="pri" label={t.priority}><InputNumber min={1} max={4} style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="category" label={t.type}><Select options={['feature', 'interface', 'performance', 'safe', 'experience', 'improve', 'other'].map((v) => ({ value: v, label: v }))} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="pri" label={t.priority}><Select options={getPriorityOptions(locale)} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="category" label={t.type}><Select options={getStoryCategoryOptions(locale)} /></Form.Item></Col>
             <Col span={8}><Form.Item name="estimate" label={t.estimate}><InputNumber min={0} step={0.5} style={{ width: '100%' }} /></Form.Item></Col>
           </Row>
           <Form.Item name="spec" label={locale === 'en' ? 'Specification' : '需求描述'}><Input.TextArea rows={3} /></Form.Item>
@@ -271,8 +282,8 @@ export const StoriesPage: React.FC = () => {
         title={detail ? `#${detail.id} ${detail.title}` : ''}
         extra={
           detail && (
-            <Popconfirm title={t.confirmDelete} disabled={!writeMode} onConfirm={() => void handleDelete(detail.id)}>
-              <Button danger size="small" icon={<DeleteOutlined />} disabled={!writeMode}>{t.delete}</Button>
+            <Popconfirm title={t.confirmDelete} onConfirm={() => void handleDelete(detail.id)}>
+              <Button danger size="small" icon={<DeleteOutlined />}>{t.delete}</Button>
             </Popconfirm>
           )
         }
@@ -282,10 +293,10 @@ export const StoriesPage: React.FC = () => {
             <Descriptions bordered size="small" column={2}>
               <Descriptions.Item label={t.status}><StatusTag status={detail.status} locale={locale} /></Descriptions.Item>
               <Descriptions.Item label={t.priority}><PriorityTag pri={detail.pri} /></Descriptions.Item>
-              <Descriptions.Item label={locale === 'en' ? 'Stage' : '阶段'}>{detail.stage || '-'}</Descriptions.Item>
+              <Descriptions.Item label={locale === 'en' ? 'Stage' : '阶段'}>{formatStoryStage(detail.stage, locale)}</Descriptions.Item>
               <Descriptions.Item label={t.assignee}>{detail.assignedName || detail.assignedTo || '-'}</Descriptions.Item>
               <Descriptions.Item label={t.estimate}>{detail.estimate}</Descriptions.Item>
-              <Descriptions.Item label={t.type}>{detail.category || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t.type}>{formatStoryCategory(detail.category, locale)}</Descriptions.Item>
             </Descriptions>
 
             <Card size="small" title={locale === 'en' ? 'Specification' : '需求描述'}>
@@ -296,7 +307,7 @@ export const StoriesPage: React.FC = () => {
             </Card>
 
             <Divider style={{ margin: '4px 0' }} />
-            <Form form={transForm} layout="vertical" disabled={!writeMode}>
+            <Form form={transForm} layout="vertical">
               <Row gutter={12}>
                 <Col span={8}>
                   <Form.Item name="action" label={t.actions}>
@@ -311,7 +322,7 @@ export const StoriesPage: React.FC = () => {
                 </Col>
                 <Col span={8}>
                   <Form.Item name="result" label={locale === 'en' ? 'Review Result' : '评审结果'}>
-                    <Select allowClear options={['pass', 'revert', 'clarify', 'reject'].map((v) => ({ value: v, label: v }))} />
+                    <Select allowClear options={getStoryReviewResultOptions(locale)} />
                   </Form.Item>
                 </Col>
                 <Col span={8}>
@@ -326,7 +337,7 @@ export const StoriesPage: React.FC = () => {
                 </Col>
               </Row>
               <Form.Item name="comment" label={t.comment}><Input.TextArea rows={2} /></Form.Item>
-              <Button type="primary" disabled={!writeMode} onClick={() => void handleTransition()}>{t.submit}</Button>
+              <Button type="primary" onClick={() => void handleTransition()}>{t.submit}</Button>
             </Form>
 
             <Divider style={{ margin: '4px 0' }} />

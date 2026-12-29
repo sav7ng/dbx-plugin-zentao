@@ -204,6 +204,7 @@ export interface Todo {
   private?: boolean;
   assignedTo?: string;
   assignedName?: string;
+  idvalue?: number;
 }
 
 export interface PagedResult<T> {

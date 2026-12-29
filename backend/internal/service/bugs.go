@@ -316,6 +316,21 @@ func (s *Service) UpdateBug(ctx context.Context, in BugUpdateInput) (map[string]
 	return map[string]any{"success": true, "id": in.ID, "message": "Bug 已更新"}, nil
 }
 
+func (s *Service) resolveBugAssignee(ctx context.Context, bugID int, explicit string) string {
+	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
+		return trimmed
+	}
+	if bug, err := s.GetBug(ctx, bugID); err == nil && bug != nil {
+		if a := strings.TrimSpace(bug.AssignedTo); a != "" && !strings.EqualFold(a, "closed") {
+			return a
+		}
+		if o := strings.TrimSpace(bug.OpenedBy); o != "" {
+			return o
+		}
+	}
+	return s.currentAccount()
+}
+
 // TransitionBug uses ZenTao 20.4's exact built-in function names: confirm (not confirmBug),
 // assignTo, resolve, close, activate, and edit?comment=true.
 func (s *Service) TransitionBug(ctx context.Context, in BugTransitionInput) (map[string]any, *zentao.APIError) {
@@ -330,8 +345,8 @@ func (s *Service) TransitionBug(ctx context.Context, in BugTransitionInput) (map
 
 	switch action {
 	case "confirm":
-		if in.AssignedTo != "" {
-			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
+		if assignedTo := s.resolveBugAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
 		}
 		if in.Pri > 0 {
 			form.Set("pri", intStr(in.Pri))
@@ -355,8 +370,8 @@ func (s *Service) TransitionBug(ctx context.Context, in BugTransitionInput) (map
 		form.Set("resolution", resolution)
 		form.Set("resolvedBuild", nonEmptyStr(in.ResolvedBuild, "trunk"))
 		form.Set("resolvedDate", nonEmptyStr(in.ResolvedDate, time.Now().Format("2006-01-02")))
-		if in.AssignedTo != "" {
-			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
+		if assignedTo := s.resolveBugAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
 		}
 		if _, err := s.client.PagePost(ctx, "bug", "resolve", params, form); err != nil {
 			return nil, err
@@ -366,8 +381,8 @@ func (s *Service) TransitionBug(ctx context.Context, in BugTransitionInput) (map
 			return nil, err
 		}
 	case "activate":
-		if in.AssignedTo != "" {
-			form.Set("assignedTo", strings.TrimSpace(in.AssignedTo))
+		if assignedTo := s.resolveBugAssignee(ctx, in.ID, in.AssignedTo); assignedTo != "" {
+			form.Set("assignedTo", assignedTo)
 		}
 		if _, err := s.client.PagePost(ctx, "bug", "activate", params, form); err != nil {
 			return nil, err

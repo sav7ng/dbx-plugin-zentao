@@ -18,6 +18,7 @@ import {
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useWorkbench } from '../context/WorkbenchContext';
+import { formatUserRole } from '../utils/zentaoEnums';
 
 const AVATAR_GRADIENT = 'linear-gradient(135deg, #1677ff 0%, #0ea5e9 100%)';
 
@@ -101,12 +102,12 @@ export const UserProfilePopover: React.FC = () => {
             </Typography.Text>
             {profile?.role && (
               <Tag color="blue" style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>
-                {profile.role}
+                {formatUserRole(profile.role, locale)}
               </Tag>
             )}
             {profile?.admin && (
               <Tag color="gold" style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}>
-                Admin
+                {isEn ? 'Admin' : '管理员'}
               </Tag>
             )}
           </div>

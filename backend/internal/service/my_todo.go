@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/sav7ng/dbx-plugin-zentao/backend/internal/zentao"
 )
@@ -25,14 +26,17 @@ type TodoFilter struct {
 }
 
 type TodoInput struct {
-	Name    string `json:"name"`
-	Date    string `json:"date"`
-	Type    string `json:"type"`
-	Pri     int    `json:"pri"`
-	Begin   string `json:"begin"`
-	End     string `json:"end"`
-	Desc    string `json:"desc"`
-	Private bool   `json:"private"`
+	Name       string `json:"name"`
+	Date       string `json:"date"`
+	Type       string `json:"type"`
+	Pri        int    `json:"pri"`
+	Status     string `json:"status"`
+	AssignedTo string `json:"assignedTo"`
+	ObjectID   int    `json:"objectId"`
+	Begin      string `json:"begin"`
+	End        string `json:"end"`
+	Desc       string `json:"desc"`
+	Private    bool   `json:"private"`
 }
 
 type TodoTransitionInput struct {
@@ -384,82 +388,178 @@ func (s *Service) MyDashboard(ctx context.Context) (zentao.MyDashboardData, *zen
 	return res, nil
 }
 
+func (s *Service) currentAccount() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.profile != nil {
+		return strings.TrimSpace(s.profile.Account)
+	}
+	return ""
+}
+
+func normalizeTodoTime(v string) string {
+	s := strings.TrimSpace(v)
+	s = strings.ReplaceAll(s, ":", "")
+	return strings.TrimSpace(s)
+}
+
 func (s *Service) CreateTodo(ctx context.Context, in TodoInput) (map[string]any, *zentao.APIError) {
-	if strings.TrimSpace(in.Name) == "" {
-		return nil, zentao.NewError(zentao.ErrInvalidParams, "待办名称不能为空")
-	}
-	form := url.Values{}
-	form.Set("name", strings.TrimSpace(in.Name))
-	if in.Date != "" {
-		form.Set("date", strings.TrimSpace(in.Date))
-	}
 	todoType := strings.TrimSpace(in.Type)
 	if todoType == "" {
 		todoType = "custom"
 	}
-	form.Set("type", todoType)
+	name := strings.TrimSpace(in.Name)
+	if todoType == "custom" && name == "" {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "待办名称不能为空")
+	}
+	if todoType != "custom" && in.ObjectID <= 0 {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "关联任务/Bug/需求类型的待办必须填写对应对象 ID，或改选 custom（自定义）")
+	}
+
+	dateStr := strings.TrimSpace(in.Date)
+	if dateStr == "" {
+		dateStr = time.Now().Format("2006-01-02")
+	}
 	pri := in.Pri
 	if pri <= 0 {
 		pri = 3
 	}
+	status := nonEmptyStr(in.Status, "wait")
+	assignedTo := nonEmptyStr(in.AssignedTo, s.currentAccount())
+
+	form := url.Values{}
+	form.Set("type", todoType)
+	form.Set("name", name)
+	form.Set("status", status)
 	form.Set("pri", intStr(pri))
-	if in.Begin != "" {
-		form.Set("begin", strings.TrimSpace(in.Begin))
+	form.Set("date", dateStr)
+	if assignedTo != "" {
+		form.Set("assignedTo", assignedTo)
 	}
-	if in.End != "" {
-		form.Set("end", strings.TrimSpace(in.End))
+	begin := normalizeTodoTime(in.Begin)
+	end := normalizeTodoTime(in.End)
+	if begin == "" && end == "" {
+		form.Set("begin", "2400")
+		form.Set("end", "2400")
+		form.Set("switchTime", "1")
+	} else {
+		if begin == "" {
+			begin = "0830"
+		}
+		if end == "" {
+			end = begin
+		}
+		form.Set("begin", begin)
+		form.Set("end", end)
 	}
-	if in.Desc != "" {
-		form.Set("desc", in.Desc)
-	}
+	form.Set("desc", in.Desc)
 	if in.Private {
 		form.Set("private", "1")
+	} else {
+		form.Set("private", "0")
 	}
-	params := []zentao.QueryParam{}
-	if in.Date != "" {
-		params = append(params, zentao.QueryParam{Key: "date", Value: strings.TrimSpace(in.Date)})
+	if todoType != "custom" && in.ObjectID > 0 {
+		form.Set("objectID", intStr(in.ObjectID))
+		form.Set(todoType, intStr(in.ObjectID))
 	}
+
+	dateParam := strings.ReplaceAll(dateStr, "-", "")
+	params := []zentao.QueryParam{{Key: "date", Value: dateParam}}
 	data, err := s.client.PagePost(ctx, "todo", "create", params, form)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"success": true, "message": "待办已创建", "raw": json.RawMessage(data)}, nil
+
+	var viewCheck struct {
+		Result zentao.FlexString `json:"result"`
+		Status zentao.FlexString `json:"status"`
+		ID     zentao.FlexInt    `json:"id"`
+		Times  json.RawMessage   `json:"times"`
+		Title  zentao.FlexString `json:"title"`
+	}
+	if json.Unmarshal(data, &viewCheck) == nil {
+		if len(bytes.TrimSpace(viewCheck.Times)) > 0 && viewCheck.Result == "" && viewCheck.ID == 0 {
+			return nil, zentao.NewError(zentao.ErrUpstream, "禅道未保存该待办（返回了表单页），请检查账号权限或表单字段")
+		}
+	}
+
+	return map[string]any{"success": true, "id": int(viewCheck.ID), "message": "待办已创建", "raw": json.RawMessage(data)}, nil
 }
 
 func (s *Service) UpdateTodo(ctx context.Context, id int, in TodoInput) (map[string]any, *zentao.APIError) {
 	if id <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "待办 ID 无效")
 	}
+	todoType := strings.TrimSpace(in.Type)
+	if todoType == "" {
+		todoType = "custom"
+	}
+	dateStr := strings.TrimSpace(in.Date)
+	if dateStr == "" {
+		dateStr = time.Now().Format("2006-01-02")
+	}
+	pri := in.Pri
+	if pri <= 0 {
+		pri = 3
+	}
+	status := nonEmptyStr(in.Status, "wait")
+	assignedTo := nonEmptyStr(in.AssignedTo, s.currentAccount())
+
 	form := url.Values{}
+	form.Set("type", todoType)
 	if strings.TrimSpace(in.Name) != "" {
 		form.Set("name", strings.TrimSpace(in.Name))
 	}
-	if strings.TrimSpace(in.Date) != "" {
-		form.Set("date", strings.TrimSpace(in.Date))
+	form.Set("status", status)
+	form.Set("pri", intStr(pri))
+	form.Set("date", dateStr)
+	if assignedTo != "" {
+		form.Set("assignedTo", assignedTo)
 	}
-	if strings.TrimSpace(in.Type) != "" {
-		form.Set("type", strings.TrimSpace(in.Type))
+	begin := normalizeTodoTime(in.Begin)
+	end := normalizeTodoTime(in.End)
+	if begin == "" && end == "" {
+		form.Set("begin", "2400")
+		form.Set("end", "2400")
+		form.Set("dateSwitcher", "1")
+	} else {
+		if begin == "" {
+			begin = "0830"
+		}
+		if end == "" {
+			end = begin
+		}
+		form.Set("begin", begin)
+		form.Set("end", end)
 	}
-	if in.Pri > 0 {
-		form.Set("pri", intStr(in.Pri))
-	}
-	if strings.TrimSpace(in.Begin) != "" {
-		form.Set("begin", strings.TrimSpace(in.Begin))
-	}
-	if strings.TrimSpace(in.End) != "" {
-		form.Set("end", strings.TrimSpace(in.End))
-	}
-	if in.Desc != "" {
-		form.Set("desc", in.Desc)
-	}
+	form.Set("desc", in.Desc)
 	if in.Private {
 		form.Set("private", "1")
+	} else {
+		form.Set("private", "0")
 	}
+	if todoType != "custom" && in.ObjectID > 0 {
+		form.Set("objectID", intStr(in.ObjectID))
+		form.Set(todoType, intStr(in.ObjectID))
+	}
+
 	params := []zentao.QueryParam{{Key: "todoID", Value: intStr(id)}}
-	_, err := s.client.PagePost(ctx, "todo", "edit", params, form)
+	data, err := s.client.PagePost(ctx, "todo", "edit", params, form)
 	if err != nil {
 		return nil, err
 	}
+
+	var viewCheck struct {
+		Result zentao.FlexString `json:"result"`
+		Status zentao.FlexString `json:"status"`
+		Times  json.RawMessage   `json:"times"`
+	}
+	if json.Unmarshal(data, &viewCheck) == nil {
+		if len(bytes.TrimSpace(viewCheck.Times)) > 0 && viewCheck.Result == "" && viewCheck.Status == "" {
+			return nil, zentao.NewError(zentao.ErrUpstream, "禅道未更新该待办（返回了表单页），请检查账号权限或表单字段")
+		}
+	}
+
 	return map[string]any{"success": true, "id": id, "message": "待办已更新"}, nil
 }
 

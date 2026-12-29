@@ -405,11 +405,9 @@ func (s *Service) CreateTask(ctx context.Context, in TaskCreateInput) (*zentao.T
 	if p := s.Status().Profile; p != nil && p.Account != "" {
 		openedBy = p.Account
 	}
-	assignedTo := []string{}
-	if strings.TrimSpace(in.AssignedTo) != "" {
-		assignedTo = []string{strings.TrimSpace(in.AssignedTo)}
-	} else if openedBy != "" {
-		assignedTo = []string{openedBy}
+	assignedTo := strings.TrimSpace(in.AssignedTo)
+	if assignedTo == "" {
+		assignedTo = openedBy
 	}
 	pri := in.Pri
 	if pri <= 0 {
@@ -464,7 +462,7 @@ func (s *Service) UpdateTask(ctx context.Context, in TaskUpdateInput) (map[strin
 		payload["type"] = strings.TrimSpace(in.Type)
 	}
 	if in.AssignedTo != "" {
-		payload["assignedTo"] = []string{strings.TrimSpace(in.AssignedTo)}
+		payload["assignedTo"] = strings.TrimSpace(in.AssignedTo)
 	}
 	if in.Pri > 0 {
 		payload["pri"] = in.Pri

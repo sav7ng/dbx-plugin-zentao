@@ -813,3 +813,324 @@ func TestGenerateWorkReportAndAssignedFilter(t *testing.T) {
 		t.Fatalf("unexpected filtered my/work result: %s", workRaw)
 	}
 }
+
+func TestTodoCreateAndUpdateZenTao204Form(t *testing.T) {
+	var lastCreateQuery string
+	var lastCreateForm url.Values
+	var lastEditForm url.Values
+	var returnFormView int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"tok-todo"}`))
+			return
+		case "/api.php/v1/user":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"profile":{"id":14,"account":"dev1","realname":"Dev One","role":{"code":"dev","name":"研发"}}}`))
+			return
+		case "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "todo" && f == "create" {
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("parse todo create form: %v", err)
+				}
+				lastCreateQuery = r.URL.Query().Get("date")
+				lastCreateForm = r.PostForm
+				if returnFormView == 1 {
+					inner, _ := json.Marshal(map[string]any{"title": "添加待办", "times": map[string]string{"0600": "06:00"}})
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success", "id": 77})
+				return
+			}
+			if m == "todo" && f == "edit" {
+				if err := r.ParseForm(); err != nil {
+					t.Errorf("parse todo edit form: %v", err)
+				}
+				lastEditForm = r.PostForm
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	params := map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-todo",
+			"name":            "Todo ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}
+	if _, err := h.Dispatch("connection/connect", params, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	// 1. Standard custom todo must send ZenTao 20.4 required fields & 2400/switchTime=1.
+	res, err := h.Dispatch("zentao/todos/create", map[string]any{
+		"connectionId": "conn-todo",
+		"name":         "Review API docs",
+		"date":         "2026-12-29",
+		"type":         "custom",
+		"pri":          3,
+		"desc":         "Check endpoints",
+	}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("create custom todo failed: %v", err)
+	}
+	resJSON, _ := json.Marshal(res)
+	if !strings.Contains(string(resJSON), `"id":77`) {
+		t.Fatalf("expected created id 77, got: %s", resJSON)
+	}
+	if lastCreateQuery != "20261229" ||
+		lastCreateForm.Get("status") != "wait" ||
+		lastCreateForm.Get("type") != "custom" ||
+		lastCreateForm.Get("pri") != "3" ||
+		lastCreateForm.Get("name") != "Review API docs" ||
+		lastCreateForm.Get("date") != "2026-12-29" ||
+		lastCreateForm.Get("assignedTo") != "dev1" ||
+		lastCreateForm.Get("begin") != "2400" ||
+		lastCreateForm.Get("end") != "2400" ||
+		lastCreateForm.Get("switchTime") != "1" ||
+		lastCreateForm.Get("private") != "0" {
+		t.Fatalf("unexpected custom todo form (query=%q): %+v", lastCreateQuery, lastCreateForm)
+	}
+
+	// 2. Explicit HH:MM times must normalize to HHMM without switchTime.
+	if _, err := h.Dispatch("zentao/todos/create", map[string]any{
+		"connectionId": "conn-todo",
+		"name":         "Standup",
+		"date":         "2026-12-29",
+		"begin":        "09:30",
+		"end":          "11:00",
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("create timed todo failed: %v", err)
+	}
+	if lastCreateForm.Get("begin") != "0930" || lastCreateForm.Get("end") != "1100" || lastCreateForm.Get("switchTime") != "" {
+		t.Fatalf("unexpected timed todo form: %+v", lastCreateForm)
+	}
+
+	// 3. Non-custom type requires objectId; when provided sends both objectID and <type>.
+	if _, err := h.Dispatch("zentao/todos/create", map[string]any{
+		"connectionId": "conn-todo",
+		"name":         "Task todo without ID",
+		"type":         "task",
+	}, func(string, any) {}); err == nil {
+		t.Fatalf("expected error for task todo without objectId")
+	}
+	if _, err := h.Dispatch("zentao/todos/create", map[string]any{
+		"connectionId": "conn-todo",
+		"type":         "task",
+		"objectId":     42,
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("create task todo with objectId failed: %v", err)
+	}
+	if lastCreateForm.Get("objectID") != "42" || lastCreateForm.Get("task") != "42" {
+		t.Fatalf("expected objectID=42 and task=42, got: %+v", lastCreateForm)
+	}
+
+	// 4. Unsubmitted GET form view JSON must return an explicit error instead of silent success.
+	returnFormView = 1
+	if _, err := h.Dispatch("zentao/todos/create", map[string]any{
+		"connectionId": "conn-todo",
+		"name":         "Should fail",
+	}, func(string, any) {}); err == nil || !strings.Contains(err.Error(), "未保存该待办") {
+		t.Fatalf("expected explicit error for unsubmitted form view JSON, got: %v", err)
+	}
+	returnFormView = 0
+
+	// 5. Update todo sends required ZenTao 20.4 edit fields including dateSwitcher=1.
+	if _, err := h.Dispatch("zentao/todos/update", map[string]any{
+		"connectionId": "conn-todo",
+		"id":           77,
+		"name":         "Updated Todo",
+		"date":         "2026-12-30",
+		"status":       "doing",
+		"pri":          2,
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("update todo failed: %v", err)
+	}
+	if lastEditForm.Get("status") != "doing" ||
+		lastEditForm.Get("pri") != "2" ||
+		lastEditForm.Get("type") != "custom" ||
+		lastEditForm.Get("date") != "2026-12-30" ||
+		lastEditForm.Get("begin") != "2400" ||
+		lastEditForm.Get("end") != "2400" ||
+		lastEditForm.Get("dateSwitcher") != "1" {
+		t.Fatalf("unexpected edit todo form: %+v", lastEditForm)
+	}
+}
+
+func TestCreateUpdateTaskAndBugStoryPreserveAssignee(t *testing.T) {
+	var lastTaskCreateBody map[string]any
+	var lastTaskUpdateBody map[string]any
+	var lastBugForms = map[string]url.Values{}
+	var lastStoryForms = map[string]url.Values{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"tok-audit"}`))
+			return
+		case r.URL.Path == "/api.php/v1/user":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"profile":{"id":14,"account":"dev1","realname":"Dev One","role":{"code":"dev","name":"研发"}}}`))
+			return
+		case r.URL.Path == "/api.php/v1/executions/10/tasks" && r.Method == http.MethodPost:
+			lastTaskCreateBody = nil
+			if err := json.NewDecoder(r.Body).Decode(&lastTaskCreateBody); err != nil {
+				t.Errorf("decode task create: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":501,"name":"New Task","assignedTo":{"account":"alice"}}`))
+			return
+		case r.URL.Path == "/api.php/v1/tasks/501" && r.Method == http.MethodPut:
+			lastTaskUpdateBody = nil
+			if err := json.NewDecoder(r.Body).Decode(&lastTaskUpdateBody); err != nil {
+				t.Errorf("decode task update: %v", err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":501,"name":"Updated Task"}`))
+			return
+		case r.URL.Path == "/api.php/v1/bugs/201" && r.Method == http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":201,"title":"Bug 201","assignedTo":{"account":"qa1"},"openedBy":{"account":"pm1"}}`))
+			return
+		case r.URL.Path == "/api.php/v1/stories/301" && r.Method == http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":301,"title":"Story 301","assignedTo":{"account":"po1"}}`))
+			return
+		case r.URL.Path == "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "bug" && r.Method == http.MethodPost {
+				_ = r.ParseForm()
+				lastBugForms[f] = r.PostForm
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+			if m == "story" && r.Method == http.MethodPost {
+				_ = r.ParseForm()
+				lastStoryForms[f] = r.PostForm
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+			if (m == "bug" || m == "story") && f == "view" {
+				inner, _ := json.Marshal(map[string]any{"actions": []any{}})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	params := map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-audit",
+			"name":            "Audit ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}
+	if _, err := h.Dispatch("connection/connect", params, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	// 1. Task create with explicit assignedTo must send plain JSON string (not array).
+	if _, err := h.Dispatch("zentao/tasks/create", map[string]any{
+		"connectionId": "conn-audit",
+		"execution":    10,
+		"name":         "Global tenant fields",
+		"assignedTo":   "alice",
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("create task failed: %v", err)
+	}
+	if got, ok := lastTaskCreateBody["assignedTo"].(string); !ok || got != "alice" {
+		t.Fatalf("expected task create assignedTo to be string \"alice\", got %#v", lastTaskCreateBody["assignedTo"])
+	}
+
+	// 2. Task create without assignedTo defaults to logged-in dev1 as plain JSON string.
+	if _, err := h.Dispatch("zentao/tasks/create", map[string]any{
+		"connectionId": "conn-audit",
+		"execution":    10,
+		"name":         "Default assignee task",
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("create task default failed: %v", err)
+	}
+	if got, ok := lastTaskCreateBody["assignedTo"].(string); !ok || got != "dev1" {
+		t.Fatalf("expected task create default assignedTo to be string \"dev1\", got %#v", lastTaskCreateBody["assignedTo"])
+	}
+
+	// 3. Task update sends plain JSON string (not array).
+	if _, err := h.Dispatch("zentao/tasks/update", map[string]any{
+		"connectionId": "conn-audit",
+		"id":           501,
+		"assignedTo":   "bob",
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("update task failed: %v", err)
+	}
+	if got, ok := lastTaskUpdateBody["assignedTo"].(string); !ok || got != "bob" {
+		t.Fatalf("expected task update assignedTo to be string \"bob\", got %#v", lastTaskUpdateBody["assignedTo"])
+	}
+
+	// 4. Bug transitions without explicit assignedTo preserve existing assignee (qa1).
+	for _, act := range []string{"confirm", "resolve", "activate"} {
+		if _, err := h.Dispatch("zentao/bugs/transition", map[string]any{
+			"connectionId": "conn-audit",
+			"id":           201,
+			"action":       act,
+		}, func(string, any) {}); err != nil {
+			t.Fatalf("bug %s failed: %v", act, err)
+		}
+		if lastBugForms[act].Get("assignedTo") != "qa1" {
+			t.Fatalf("expected bug %s to preserve assignedTo=qa1, got: %+v", act, lastBugForms[act])
+		}
+	}
+
+	// 5. Story transitions without explicit assignedTo preserve existing assignee (po1).
+	for _, act := range []string{"review", "activate"} {
+		if _, err := h.Dispatch("zentao/stories/transition", map[string]any{
+			"connectionId": "conn-audit",
+			"id":           301,
+			"action":       act,
+			"result":       "pass",
+		}, func(string, any) {}); err != nil {
+			t.Fatalf("story %s failed: %v", act, err)
+		}
+		if lastStoryForms[act].Get("assignedTo") != "po1" {
+			t.Fatalf("expected story %s to preserve assignedTo=po1, got: %+v", act, lastStoryForms[act])
+		}
+	}
+}

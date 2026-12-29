@@ -1,27 +1,92 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Empty, Progress, Space, Table, Tag } from 'antd';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Card, Empty, Flex, Progress, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import {
+  CalendarOutlined,
+  CheckCircleFilled,
+  ExportOutlined,
+  LeftOutlined,
+  RightOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { invokeRPC } from '../bridge/dbx';
 import { CopyableId } from '../components/CopyableId';
 import { PageHeader } from '../components/PageHeader';
 import { StatusTag } from '../components/StatusTag';
+import { TableActionButton, TableActionGroup } from '../components/TableActionButton';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
+import { formatProjectModel } from '../utils/zentaoEnums';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { Execution, Project } from '../types/zentao';
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { connectionId, locale, t, projects, refreshTick, setPendingExecutionNav } = useWorkbench();
+  const { connectionId, locale, t, projects, refreshTick, setPendingExecutionNav, remember } = useWorkbench();
+  const isEn = locale === 'en';
   const [selectedProjectId, setSelectedProjectId] = useState<number>(0);
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [loadingExec, setLoadingExec] = useState(false);
   const [error, setError] = useState('');
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const railRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (projects.length > 0 && selectedProjectId === 0) {
       setSelectedProjectId(projects[0].id);
     }
   }, [projects, selectedProjectId]);
+
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) || null,
+    [projects, selectedProjectId],
+  );
+
+  const updateScrollState = useCallback(() => {
+    const el = railRef.current;
+    if (!el) {
+      setCanScrollLeft(false);
+      setCanScrollRight(false);
+      return;
+    }
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    updateScrollState();
+    const el = railRef.current;
+    if (!el) return;
+    const onResize = () => updateScrollState();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    observer?.observe(el);
+    window.addEventListener('resize', onResize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [projects.length, updateScrollState]);
+
+  const scrollRail = (direction: 'left' | 'right') => {
+    const el = railRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction === 'left' ? -304 : 304, behavior: 'smooth' });
+  };
+
+  const handleRailWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = railRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+  };
+
+  const handleSelectProject = (project: Project, targetEl?: HTMLElement | null) => {
+    setSelectedProjectId(project.id);
+    void remember('lastProjectId', project.id);
+    targetEl?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+  };
 
   const loadExecutions = useCallback(async () => {
     if (!connectionId || !selectedProjectId) return;
@@ -51,34 +116,139 @@ export const ProjectsPage: React.FC = () => {
       <PageHeader title={t.navProjects} />
       {error && <Alert type="error" showIcon message={error} />}
 
-      <Card bordered title={locale === 'en' ? 'Projects' : '项目列表'}>
-        <Table<Project>
-          rowKey="id"
-          size="middle"
-          dataSource={projects}
-          pagination={{ pageSize: 10 }}
-          rowSelection={{
-            type: 'radio',
-            selectedRowKeys: selectedProjectId ? [selectedProjectId] : [],
-            onChange: (keys) => setSelectedProjectId(Number(keys[0] || 0)),
-          }}
-          onRow={(record) => ({
-            onClick: () => setSelectedProjectId(record.id),
-            style: { cursor: 'pointer' },
-          })}
-          columns={[
-            { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
-            { title: locale === 'en' ? 'Name' : '项目名称', dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
-            { title: locale === 'en' ? 'Code' : '代号', dataIndex: 'code', width: 120, sorter: (a, b) => compareText(a.code, b.code) },
-            { title: locale === 'en' ? 'Model' : '模型', dataIndex: 'model', width: 108, sorter: (a, b) => compareText(a.model, b.model), render: (v) => v ? <Tag>{v}</Tag> : '-' },
-            { title: 'PM', dataIndex: 'pm', width: 110, sorter: (a, b) => compareText(a.pm, b.pm), render: (v) => v || '-' },
-            { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
-            { title: locale === 'en' ? 'Timeline' : '周期', width: 208, sorter: (a, b) => compareDate(a.begin, b.begin), render: (_, r) => `${r.begin || '-'} ~ ${r.end || '-'}` },
-          ]}
-        />
+      <Card
+        bordered
+        title={
+          <Space size={8}>
+            <span>{isEn ? 'Projects' : '项目列表'}</span>
+            <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+              {isEn ? `${projects.length} total` : `共 ${projects.length} 个`}
+            </Typography.Text>
+          </Space>
+        }
+        extra={
+          projects.length > 0 && (
+            <Space size={6}>
+              <Tooltip title={isEn ? 'Scroll left' : '向左滑动'}>
+                <Button
+                  shape="circle"
+                  size="small"
+                  icon={<LeftOutlined />}
+                  disabled={!canScrollLeft}
+                  onClick={() => scrollRail('left')}
+                  aria-label={isEn ? 'Scroll projects left' : '向左滑动项目列表'}
+                />
+              </Tooltip>
+              <Tooltip title={isEn ? 'Scroll right' : '向右滑动'}>
+                <Button
+                  shape="circle"
+                  size="small"
+                  icon={<RightOutlined />}
+                  disabled={!canScrollRight}
+                  onClick={() => scrollRail('right')}
+                  aria-label={isEn ? 'Scroll projects right' : '向右滑动项目列表'}
+                />
+              </Tooltip>
+            </Space>
+          )
+        }
+        styles={{ body: { padding: '14px 16px' } }}
+      >
+        {projects.length === 0 ? (
+          <Empty description={t.noData} />
+        ) : (
+          <div className="zt-project-rail-wrap">
+            <div
+              ref={railRef}
+              className="zt-project-rail"
+              onScroll={updateScrollState}
+              onWheel={handleRailWheel}
+            >
+              {projects.map((p) => {
+                const isSelected = p.id === selectedProjectId;
+                return (
+                  <div
+                    key={p.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    className={`zt-project-card${isSelected ? ' zt-project-card--active' : ''}`}
+                    onClick={(e) => handleSelectProject(p, e.currentTarget)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleSelectProject(p, e.currentTarget);
+                      }
+                    }}
+                  >
+                    <Flex justify="space-between" align="center" gap={8}>
+                      <Space size={6}>
+                        <CopyableId id={p.id} prefix="#" asTag />
+                        {p.model && (
+                          <Tag style={{ margin: 0 }}>{formatProjectModel(p.model, locale)}</Tag>
+                        )}
+                      </Space>
+                      <StatusTag status={p.status} locale={locale} />
+                    </Flex>
+
+                    <div style={{ minWidth: 0 }}>
+                      <Tooltip title={p.name}>
+                        <div className="zt-project-card-title">{p.name}</div>
+                      </Tooltip>
+                      {p.code && (
+                        <Typography.Text
+                          type="secondary"
+                          className="mono-text"
+                          style={{ fontSize: 12, display: 'block', marginTop: 2 }}
+                        >
+                          {p.code}
+                        </Typography.Text>
+                      )}
+                    </div>
+
+                    <div className="zt-project-card-meta">
+                      <Space size={5} style={{ minWidth: 0 }}>
+                        <CalendarOutlined style={{ fontSize: 11 }} />
+                        <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+                          {`${p.begin || '-'} ~ ${p.end || '-'}`}
+                        </span>
+                      </Space>
+                      <Space size={6} style={{ flexShrink: 0 }}>
+                        {p.pm && (
+                          <Space size={4}>
+                            <UserOutlined style={{ fontSize: 11 }} />
+                            <span>{p.pm}</span>
+                          </Space>
+                        )}
+                        {isSelected && (
+                          <CheckCircleFilled style={{ color: 'var(--zt-primary)', fontSize: 14 }} />
+                        )}
+                      </Space>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </Card>
 
-      <Card bordered title={locale === 'en' ? 'Executions (Iterations / Stages)' : '所属执行 / 迭代'}>
+      <Card
+        bordered
+        title={
+          <Space size={8} wrap>
+            <span>{isEn ? 'Executions (Iterations / Stages)' : '所属执行 / 迭代'}</span>
+            {selectedProject && (
+              <Tag color="processing" style={{ margin: 0 }}>
+                {`#${selectedProject.id} ${selectedProject.name}`}
+              </Tag>
+            )}
+            <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+              {isEn ? `${executions.length} iterations` : `${executions.length} 个迭代`}
+            </Typography.Text>
+          </Space>
+        }
+      >
         <Table<Execution>
           rowKey="id"
           loading={loadingExec}
@@ -87,12 +257,12 @@ export const ProjectsPage: React.FC = () => {
           pagination={{ pageSize: 12 }}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
-            { title: locale === 'en' ? 'Name' : '执行名称', dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
+            { title: isEn ? 'Name' : '执行名称', dataIndex: 'name', ellipsis: true, sorter: (a, b) => compareText(a.name, b.name) },
             { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
-            { title: 'PM', dataIndex: 'pm', width: 100, sorter: (a, b) => compareText(a.pm, b.pm), render: (v) => v || '-' },
-            { title: locale === 'en' ? 'Timeline' : '周期', width: 198, sorter: (a, b) => compareDate(a.begin, b.begin), render: (_, r) => `${r.begin || '-'} ~ ${r.end || '-'}` },
+            { title: isEn ? 'PM' : '负责人', dataIndex: 'pm', width: 100, sorter: (a, b) => compareText(a.pm, b.pm), render: (v) => v || '-' },
+            { title: isEn ? 'Timeline' : '周期', width: 198, sorter: (a, b) => compareDate(a.begin, b.begin), render: (_, r) => `${r.begin || '-'} ~ ${r.end || '-'}` },
             {
-              title: locale === 'en' ? 'Progress' : '工时进度',
+              title: isEn ? 'Progress' : '工时进度',
               width: 188,
               sorter: (a, b) => compareNumber(a.progress, b.progress),
               render: (_, r) => (
@@ -108,16 +278,17 @@ export const ProjectsPage: React.FC = () => {
               title: t.actions,
               width: 120,
               render: (_, r) => (
-                <Button
-                  type="link"
-                  size="small"
-                  onClick={() => {
-                    setPendingExecutionNav({ projectId: r.project || selectedProjectId, executionId: r.id });
-                    navigate('/tasks');
-                  }}
-                >
-                  {locale === 'en' ? 'View Tasks' : '查看任务'}
-                </Button>
+                <TableActionGroup>
+                  <TableActionButton
+                    icon={<ExportOutlined />}
+                    label={isEn ? 'View Tasks' : '查看任务'}
+                    tone="primary"
+                    onClick={() => {
+                      setPendingExecutionNav({ projectId: r.project || selectedProjectId, executionId: r.id });
+                      navigate('/tasks');
+                    }}
+                  />
+                </TableActionGroup>
               ),
             },
           ]}

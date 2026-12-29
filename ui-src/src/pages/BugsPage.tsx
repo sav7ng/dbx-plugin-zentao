@@ -23,16 +23,27 @@ import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { ActionHistoryList } from '../components/ActionHistoryList';
 import { CopyableId } from '../components/CopyableId';
+import { StringDatePicker } from '../components/DateInputs';
 import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { SafeHtml } from '../components/SafeHtml';
 import { PriorityTag, SeverityTag, StatusTag } from '../components/StatusTag';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
+import {
+  formatBugResolution,
+  formatBugType,
+  formatBuildLabel,
+  getBugResolutionOptions,
+  getBugSeverityOptions,
+  getBugTypeOptions,
+  getPriorityOptions,
+  getStatusFilterOptions,
+} from '../utils/zentaoEnums';
 import { useWorkbench } from '../context/WorkbenchContext';
 import type { Bug, Build, PagedResult } from '../types/zentao';
 
 export const BugsPage: React.FC = () => {
-  const { connectionId, locale, t, writeMode, refreshTick, status, products, projects, users, remember, recall } = useWorkbench();
+  const { connectionId, locale, t, refreshTick, status, products, projects, users, remember, recall } = useWorkbench();
   const currentAccount = status?.profile?.account || '';
   const assigneeInitRef = useRef(Boolean(currentAccount));
   const [productId, setProductId] = useState(0);
@@ -127,7 +138,12 @@ export const BugsPage: React.FC = () => {
       const bug = await invokeRPC<Bug>('zentao/bugs/get', { connectionId, id });
       setDetail(bug);
       transForm.resetFields();
-      transForm.setFieldsValue({ action: 'confirm', resolution: 'fixed', resolvedBuild: 'trunk', assignedTo: bug.assignedTo });
+      transForm.setFieldsValue({
+        action: 'confirm',
+        resolution: 'fixed',
+        resolvedBuild: 'trunk',
+        assignedTo: (bug.assignedTo && bug.assignedTo !== 'closed' ? bug.assignedTo : undefined) || status?.profile?.account,
+      });
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     }
@@ -142,7 +158,7 @@ export const BugsPage: React.FC = () => {
         ...vals,
         openedBuild: vals.openedBuild?.length ? vals.openedBuild : ['trunk'],
       });
-      message.success('Created');
+      message.success(locale === 'en' ? 'Bug created' : 'Bug 已创建');
       setCreateOpen(false);
       form.resetFields();
       void loadBugs();
@@ -156,7 +172,7 @@ export const BugsPage: React.FC = () => {
     try {
       const vals = await transForm.validateFields();
       await invokeRPC('zentao/bugs/transition', { connectionId, id: detail.id, ...vals });
-      message.success('OK');
+      message.success(locale === 'en' ? 'Updated' : '操作成功');
       void openDetail(detail.id);
       void loadBugs();
     } catch (err) {
@@ -167,7 +183,7 @@ export const BugsPage: React.FC = () => {
   const handleDelete = async (id: number) => {
     try {
       await invokeRPC('zentao/bugs/delete', { connectionId, id });
-      message.success('Deleted');
+      message.success(locale === 'en' ? 'Bug deleted' : 'Bug 已删除');
       setDetail(null);
       void loadBugs();
     } catch (err) {
@@ -176,7 +192,7 @@ export const BugsPage: React.FC = () => {
   };
 
   const buildOptions = [
-    { value: 'trunk', label: 'trunk' },
+    { value: 'trunk', label: formatBuildLabel('trunk', locale) },
     ...builds.map((b) => ({ value: String(b.id), label: `${b.name} (#${b.id})` })),
   ];
 
@@ -187,7 +203,22 @@ export const BugsPage: React.FC = () => {
       <PageHeader
         title={t.navBugs}
         extra={
-          <Button type="primary" icon={<PlusOutlined />} disabled={!writeMode || !productId} onClick={() => setCreateOpen(true)}>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            disabled={!productId}
+            onClick={() => {
+              form.resetFields();
+              form.setFieldsValue({
+                severity: 3,
+                pri: 3,
+                type: 'codeerror',
+                openedBuild: ['trunk'],
+                assignedTo: assigneeFilter || status?.profile?.account || undefined,
+              });
+              setCreateOpen(true);
+            }}
+          >
             {t.create} Bug
           </Button>
         }
@@ -209,19 +240,13 @@ export const BugsPage: React.FC = () => {
           style={{ width: 130 }}
           value={statusFilter}
           onChange={setStatusFilter}
-          options={['all', 'active', 'resolved', 'closed'].map((v) => ({ value: v, label: v === 'all' ? t.all : v }))}
+          options={getStatusFilterOptions(['active', 'resolved', 'closed'], t.all, locale)}
         />
         <Select
-          style={{ width: 120 }}
+          style={{ width: 140 }}
           value={severityFilter}
           onChange={setSeverityFilter}
-          options={[
-            { value: 0, label: `${t.severity}: ${t.all}` },
-            { value: 1, label: 'S1' },
-            { value: 2, label: 'S2' },
-            { value: 3, label: 'S3' },
-            { value: 4, label: 'S4' },
-          ]}
+          options={getBugSeverityOptions(locale, `${t.severity}: ${t.all}`)}
         />
         <Select
           allowClear
@@ -264,7 +289,13 @@ export const BugsPage: React.FC = () => {
               render: (val, row) => <a onClick={() => void openDetail(row.id)}>{val}</a>,
             },
             { title: t.status, dataIndex: 'status', width: 104, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
-            { title: t.type, dataIndex: 'type', width: 112, sorter: (a, b) => compareText(a.type, b.type) },
+            {
+              title: t.type,
+              dataIndex: 'type',
+              width: 112,
+              sorter: (a, b) => compareText(formatBugType(a.type, locale), formatBugType(b.type, locale)),
+              render: (v) => formatBugType(v, locale),
+            },
             {
               title: t.assignee,
               dataIndex: 'assignedName',
@@ -281,13 +312,18 @@ export const BugsPage: React.FC = () => {
         <Form form={form} layout="vertical" initialValues={{ severity: 3, pri: 3, type: 'codeerror', openedBuild: ['trunk'] }}>
           <Form.Item name="title" label={t.title} rules={[{ required: true }]}><Input /></Form.Item>
           <Row gutter={12}>
-            <Col span={6}><Form.Item name="severity" label={t.severity}><InputNumber min={1} max={4} style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={6}><Form.Item name="pri" label={t.priority}><InputNumber min={1} max={4} style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="type" label={t.type}><Select options={['codeerror', 'config', 'install', 'security', 'performance', 'standard', 'automation', 'designdefect', 'others'].map((v) => ({ value: v, label: v }))} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="severity" label={t.severity}><Select options={getBugSeverityOptions(locale)} /></Form.Item></Col>
+            <Col span={6}><Form.Item name="pri" label={t.priority}><Select options={getPriorityOptions(locale)} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="type" label={t.type}><Select options={getBugTypeOptions(locale)} /></Form.Item></Col>
           </Row>
           <Row gutter={12}>
-            <Col span={12}><Form.Item name="openedBuild" label={locale === 'en' ? 'Affected Build' : '影响版本'}><Select mode="multiple" options={buildOptions} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="assignedTo" label={t.assignee}><Select allowClear showSearch optionFilterProp="label" options={assigneeOptions} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="openedBuild" label={locale === 'en' ? 'Affected Build' : '影响版本'}><Select mode="multiple" options={buildOptions} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="assignedTo" label={t.assignee}><Select allowClear showSearch optionFilterProp="label" options={assigneeOptions} /></Form.Item></Col>
+            <Col span={8}>
+              <Form.Item name="deadline" label={t.deadline}>
+                <StringDatePicker placeholder={locale === 'en' ? 'Select deadline' : '选择截止日期'} />
+              </Form.Item>
+            </Col>
           </Row>
           <Form.Item name="steps" label={locale === 'en' ? 'Reproduction Steps' : '重现步骤'}><Input.TextArea rows={4} /></Form.Item>
         </Form>
@@ -300,8 +336,8 @@ export const BugsPage: React.FC = () => {
         title={detail ? `#${detail.id} ${detail.title}` : ''}
         extra={
           detail && (
-            <Popconfirm title={t.confirmDelete} disabled={!writeMode} onConfirm={() => void handleDelete(detail.id)}>
-              <Button danger size="small" icon={<DeleteOutlined />} disabled={!writeMode}>{t.delete}</Button>
+            <Popconfirm title={t.confirmDelete} onConfirm={() => void handleDelete(detail.id)}>
+              <Button danger size="small" icon={<DeleteOutlined />}>{t.delete}</Button>
             </Popconfirm>
           )
         }
@@ -312,9 +348,10 @@ export const BugsPage: React.FC = () => {
               <Descriptions.Item label={t.status}><StatusTag status={detail.status} locale={locale} /></Descriptions.Item>
               <Descriptions.Item label={t.severity}><SeverityTag severity={detail.severity} /> <PriorityTag pri={detail.pri} /></Descriptions.Item>
               <Descriptions.Item label={t.assignee}>{detail.assignedName || detail.assignedTo || '-'}</Descriptions.Item>
-              <Descriptions.Item label={locale === 'en' ? 'Resolution' : '解决方案'}>{detail.resolution || '-'}</Descriptions.Item>
-              <Descriptions.Item label={locale === 'en' ? 'Opened Build' : '影响版本'}>{detail.openedBuild || '-'}</Descriptions.Item>
-              <Descriptions.Item label={locale === 'en' ? 'Resolved Build' : '解决版本'}>{detail.resolvedBuild || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t.type}>{formatBugType(detail.type, locale)}</Descriptions.Item>
+              <Descriptions.Item label={locale === 'en' ? 'Resolution' : '解决方案'}>{formatBugResolution(detail.resolution, locale)}</Descriptions.Item>
+              <Descriptions.Item label={locale === 'en' ? 'Opened Build' : '影响版本'}>{formatBuildLabel(detail.openedBuild, locale)}</Descriptions.Item>
+              <Descriptions.Item label={locale === 'en' ? 'Resolved Build' : '解决版本'}>{formatBuildLabel(detail.resolvedBuild, locale)}</Descriptions.Item>
             </Descriptions>
 
             <Card size="small" title={locale === 'en' ? 'Reproduction Steps' : '重现步骤'}>
@@ -322,7 +359,7 @@ export const BugsPage: React.FC = () => {
             </Card>
 
             <Card size="small" title={t.actions}>
-              <Form form={transForm} layout="vertical" disabled={!writeMode}>
+              <Form form={transForm} layout="vertical">
                 <Row gutter={12}>
                   <Col span={8}>
                     <Form.Item name="action" label={t.actions}>
@@ -338,7 +375,7 @@ export const BugsPage: React.FC = () => {
                   </Col>
                   <Col span={8}>
                     <Form.Item name="resolution" label={locale === 'en' ? 'Resolution' : '解决方案'}>
-                      <Select options={['fixed', 'bydesign', 'duplicate', 'external', 'notrepro', 'postponed', 'willnotfix', 'tostory'].map((v) => ({ value: v, label: v }))} />
+                      <Select options={getBugResolutionOptions(locale)} />
                     </Form.Item>
                   </Col>
                   <Col span={8}>
@@ -351,7 +388,7 @@ export const BugsPage: React.FC = () => {
                   <Select allowClear showSearch optionFilterProp="label" options={assigneeOptions} />
                 </Form.Item>
                 <Form.Item name="comment" label={t.comment}><Input.TextArea rows={2} /></Form.Item>
-                <Button type="primary" disabled={!writeMode} onClick={() => void handleTransition()}>{t.submit}</Button>
+                <Button type="primary" onClick={() => void handleTransition()}>{t.submit}</Button>
               </Form>
             </Card>
 
