@@ -7,7 +7,7 @@
   "source": "https://github.com/sav7ng/dbx-plugin-zentao",
   "homepage": "https://github.com/sav7ng/dbx-plugin-zentao",
   "license": "Apache-2.0",
-  "releaseNotes": "v0.1.7: Adds zentaosid page-session fallback when /api.php/v1/tokens is unavailable or returns HTML, falls back to built-in JSON endpoints on task/story/bug detail queries, hardens DBX Light/Dark theme token inference with perceptual luminance guards and clean manual override isolation, switches project license to Apache-2.0, and adds redacted README light/dark preview screenshots.",
+  "releaseNotes": "v0.1.8: Fixes broken ZenTao rich-text images (index.php?m=file&f=read, /file-read-*, {id.ext} placeholders, and same-origin uploads) in Task, Story, and Bug details via a strict same-origin authenticated Go sidecar image proxy (5MB cap, raster MIME allowlist, SVG/HTML/SSRF rejection, and session auto-retry), plus zero-flicker loading, in-memory image caching, and click-to-zoom preview.",
   "localizations": {
     "zh-CN": {
       "name": "禅道（ZenTao）",

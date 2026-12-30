@@ -16,9 +16,26 @@ import (
 	"sync"
 )
 
-const maxResponseBytes = 8 * 1024 * 1024
+const (
+	maxResponseBytes = 8 * 1024 * 1024
+	maxImageBytes    = 5 * 1024 * 1024
+)
 
-var reJSAlert = regexp.MustCompile(`(?is)\balert\s*\(\s*['"]([^'"]+)['"]\s*\)`)
+var (
+	reJSAlert              = regexp.MustCompile(`(?is)\balert\s*\(\s*['"]([^'"]+)['"]\s*\)`)
+	reZenTaoImgPlaceholder = regexp.MustCompile(`(?i)^\{(\d+)\.(png|jpe?g|gif|webp|bmp|ico|avif)\}$`)
+)
+
+var safeImageMIMETypes = map[string]bool{
+	"image/png":                true,
+	"image/jpeg":               true,
+	"image/gif":                true,
+	"image/webp":               true,
+	"image/bmp":                true,
+	"image/x-icon":             true,
+	"image/vnd.microsoft.icon": true,
+	"image/avif":               true,
+}
 
 // Client encapsulates ZenTao's dual API surface:
 //  1. RESTful API v1 (/api.php/v1/*) authenticated via Token header.
@@ -581,6 +598,191 @@ func looksLikeLoginHTML(body []byte) bool {
 		return strings.Contains(lower, "login") || strings.Contains(lower, "user-login") || strings.Contains(lower, "m=user&f=login")
 	}
 	return false
+}
+
+// resolveSameOriginImageURL normalizes ZenTao image references and enforces that
+// the resolved target matches the configured ZenTao server origin exactly.
+func (c *Client) resolveSameOriginImageURL(rawSrc string) (string, *APIError) {
+	cleaned := stripControlChars(rawSrc)
+	if cleaned == "" || strings.HasPrefix(cleaned, "//") {
+		return "", NewError(ErrInvalidParams, "图片地址无效")
+	}
+
+	if m := reZenTaoImgPlaceholder.FindStringSubmatch(cleaned); len(m) == 3 {
+		ext := strings.ToLower(m[2])
+		cleaned = fmt.Sprintf("index.php?m=file&f=read&t=%s&fileID=%s", ext, m[1])
+	}
+
+	baseParsed, err := url.Parse(c.cfg.BaseURL)
+	if err != nil || (baseParsed.Scheme != "http" && baseParsed.Scheme != "https") {
+		return "", NewError(ErrInvalidParams, "禅道服务地址无效")
+	}
+
+	if idx := strings.IndexAny(cleaned, "/?#"); idx > 0 {
+		head := cleaned[:idx]
+		if strings.Contains(head, ":") {
+			if abs, absErr := url.Parse(cleaned); absErr != nil || (abs.Scheme != "http" && abs.Scheme != "https") {
+				return "", NewError(ErrInvalidParams, "不支持的图片协议")
+			}
+		}
+	} else if strings.Contains(cleaned, ":") {
+		if abs, absErr := url.Parse(cleaned); absErr != nil || (abs.Scheme != "http" && abs.Scheme != "https") {
+			return "", NewError(ErrInvalidParams, "不支持的图片协议")
+		}
+	}
+
+	if strings.HasPrefix(cleaned, "/") {
+		basePath := strings.TrimRight(baseParsed.Path, "/")
+		if basePath != "" && !strings.HasPrefix(cleaned, basePath+"/") &&
+			(strings.HasPrefix(cleaned, "/index.php") ||
+				strings.HasPrefix(cleaned, "/file-read-") ||
+				strings.HasPrefix(cleaned, "/data/upload/")) {
+			cleaned = basePath + cleaned
+		}
+	}
+
+	ref, err := url.Parse(cleaned)
+	if err != nil {
+		return "", NewError(ErrInvalidParams, "图片地址解析失败")
+	}
+	if ref.IsAbs() && !strings.EqualFold(ref.Scheme, "http") && !strings.EqualFold(ref.Scheme, "https") {
+		return "", NewError(ErrInvalidParams, "不支持的图片协议")
+	}
+
+	baseWithSlash, err := url.Parse(strings.TrimRight(c.cfg.BaseURL, "/") + "/")
+	if err != nil {
+		return "", NewError(ErrInvalidParams, "禅道服务地址无效")
+	}
+	resolved := baseWithSlash.ResolveReference(ref)
+	if !sameOrigin(resolved, baseParsed) {
+		return "", NewError(ErrInvalidParams, "仅允许加载当前禅道服务器的同源图片")
+	}
+	return resolved.String(), nil
+}
+
+func stripControlChars(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r <= 0x1f || (r >= 0x7f && r <= 0x9f) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func validateRasterImageMIME(respContentType string, body []byte) (string, *APIError) {
+	trimmed := bytes.TrimSpace(body)
+	headerType := strings.ToLower(strings.TrimSpace(strings.Split(respContentType, ";")[0]))
+	detected := strings.ToLower(strings.TrimSpace(strings.Split(http.DetectContentType(body), ";")[0]))
+
+	if strings.Contains(headerType, "svg") || strings.Contains(detected, "svg") ||
+		strings.Contains(headerType, "html") || strings.Contains(detected, "html") ||
+		bytes.HasPrefix(trimmed, []byte("<")) {
+		return "", NewError(ErrUpstream, "禅道返回的内容不是安全的位图图片")
+	}
+
+	if safeImageMIMETypes[detected] {
+		return detected, nil
+	}
+	if detected == "application/octet-stream" && headerType == "image/avif" {
+		return headerType, nil
+	}
+	return "", NewError(ErrUpstream, fmt.Sprintf("不支持的图片格式 (%s)", detected))
+}
+
+// FetchImage downloads a same-origin ZenTao image using the authenticated page
+// session (falling back to REST token as zentaosid when needed), enforcing strict
+// origin, redirect, size (5MB), and raster MIME checks.
+func (c *Client) FetchImage(ctx context.Context, rawSrc string) ([]byte, string, *APIError) {
+	resolvedURL, resolveErr := c.resolveSameOriginImageURL(rawSrc)
+	if resolveErr != nil {
+		return nil, "", resolveErr
+	}
+
+	data, contentType, usedTokenGen, usedPageGen, apiErr := c.fetchImageOnce(ctx, resolvedURL)
+	if apiErr != nil && apiErr.Code == ErrAuth {
+		if strings.TrimSpace(c.cfg.SessionCookie) != "" {
+			return nil, "", NewError(ErrAuth, "禅道页面会话已超时（手动浏览器 Cookie 无法自动续期，请更新 Cookie 或改用账号密码）")
+		}
+		// Preserve lock ordering: authMu before pageMu.
+		c.InvalidateTokenIfGen(usedTokenGen)
+		c.InvalidatePageSessionIfGen(usedPageGen)
+		retryData, retryType, _, _, retryErr := c.fetchImageOnce(ctx, resolvedURL)
+		return retryData, retryType, retryErr
+	}
+	return data, contentType, apiErr
+}
+
+func (c *Client) fetchImageOnce(ctx context.Context, resolvedURL string) ([]byte, string, uint64, uint64, *APIError) {
+	pageErr := c.EnsurePageSession(ctx)
+	usedTokenGen := c.tokenGenSnapshot()
+
+	c.pageMu.Lock()
+	sessName := c.pageSessionName
+	sessID := c.pageSessionID
+	usedPageGen := c.pageGen
+	c.pageMu.Unlock()
+
+	restToken := ""
+	if pageErr != nil {
+		if tok, tokErr := c.EnsureToken(ctx); tokErr == nil && strings.TrimSpace(tok) != "" {
+			restToken = strings.TrimSpace(tok)
+			usedTokenGen = c.tokenGenSnapshot()
+			if sessName == "" {
+				sessName = "zentaosid"
+			}
+			if sessID == "" {
+				sessID = restToken
+			}
+		} else {
+			return nil, "", usedTokenGen, usedPageGen, pageErr
+		}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resolvedURL, nil)
+	if err != nil {
+		return nil, "", usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "创建图片请求失败", Redact(err.Error(), c.cfg.Secrets()...))
+	}
+	req.Header.Set("Accept", "image/*,*/*;q=0.8")
+	req.Header.Set("Referer", c.cfg.BaseURL+"/index.php")
+	if strings.TrimSpace(c.cfg.SessionCookie) != "" {
+		req.Header.Set("Cookie", strings.TrimSpace(c.cfg.SessionCookie))
+	} else if sessName != "" && sessID != "" {
+		req.Header.Set("Cookie", sessName+"="+sessID+"; vision=rnd")
+	}
+	if restToken != "" {
+		req.Header.Set("Token", restToken)
+	}
+
+	resp, err := c.pageClient.Do(req)
+	if err != nil {
+		return nil, "", usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "加载禅道图片失败", Redact(err.Error(), c.cfg.Secrets()...))
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+	if err != nil {
+		return nil, "", usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "读取禅道图片响应失败", Redact(err.Error(), c.cfg.Secrets()...))
+	}
+	if len(body) > maxImageBytes {
+		return nil, "", usedTokenGen, usedPageGen, NewError(ErrUpstream, "图片体积超过 5MB 限制")
+	}
+
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden ||
+		isLoginRedirectURL(resp.Request) || looksLikeLoginHTML(body) {
+		return nil, "", usedTokenGen, usedPageGen, NewError(ErrAuth, "禅道图片访问需要重新登录")
+	}
+	if resp.StatusCode >= 400 {
+		return nil, "", usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, fmt.Sprintf("加载禅道图片返回 HTTP %d", resp.StatusCode), "")
+	}
+
+	mimeType, mimeErr := validateRasterImageMIME(resp.Header.Get("Content-Type"), body)
+	if mimeErr != nil {
+		return nil, "", usedTokenGen, usedPageGen, mimeErr
+	}
+	return body, mimeType, usedTokenGen, usedPageGen, nil
 }
 
 func extractRestError(body []byte) string {

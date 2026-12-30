@@ -1,7 +1,9 @@
 package zentao
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -721,5 +723,103 @@ func TestRestRequestDetectsHTMLResponseAndRetries(t *testing.T) {
 	}
 	if atomic.LoadInt32(&tokenCalls) != 2 || atomic.LoadInt32(&taskCalls) != 2 {
 		t.Fatalf("expected tokenCalls=2 taskCalls=2, got %d/%d", tokenCalls, taskCalls)
+	}
+}
+
+func TestFetchImageSameOriginRetryAndSecurity(t *testing.T) {
+	pngBytes, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loginCalls int32
+	var imageCalls int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/zentao/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"tok-img"}`))
+		case r.URL.Path == "/zentao/index.php" && r.URL.Query().Get("f") == "login":
+			n := atomic.AddInt32(&loginCalls, 1)
+			http.SetCookie(w, &http.Cookie{Name: "zentaosid", Value: "sid-" + string(rune('0'+n)), Path: "/"})
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"result":"success","user":{"account":"dev1"}}`))
+		case r.URL.Path == "/zentao/index.php" && r.URL.Query().Get("m") == "file" && r.URL.Query().Get("f") == "read":
+			n := atomic.AddInt32(&imageCalls, 1)
+			if n == 1 {
+				// Simulate expired session returning login HTML.
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write([]byte(`<!doctype html><html><body><form action="index.php?m=user&f=login">login</form></body></html>`))
+				return
+			}
+			fileID := r.URL.Query().Get("fileID")
+			switch fileID {
+			case "883":
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(pngBytes)
+			case "900":
+				w.Header().Set("Content-Type", "image/svg+xml")
+				_, _ = w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`))
+			case "901":
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte(`<html><body>not an image</body></html>`))
+			case "902":
+				w.Header().Set("Content-Type", "image/png")
+				_, _ = w.Write(bytes.Repeat([]byte("A"), maxImageBytes+10))
+			default:
+				http.NotFound(w, r)
+			}
+		case r.URL.Path == "/zentao/index.php" && r.URL.Query().Get("m") == "my":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"success","data":"{}"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client, err := NewClient(EndpointConfig{
+		BaseURL:  srv.URL + "/zentao",
+		Username: "dev1",
+		Password: "pw",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Relative index.php URL with /zentao subpath + automatic login-HTML retry.
+	data, mime, apiErr := client.FetchImage(context.Background(), "/index.php?m=file&f=read&t=png&fileID=883")
+	if apiErr != nil {
+		t.Fatalf("expected retry success for fileID=883, got %v", apiErr)
+	}
+	if mime != "image/png" || !bytes.Equal(data, pngBytes) {
+		t.Fatalf("unexpected image result: mime=%s len=%d", mime, len(data))
+	}
+
+	// 2. Placeholder format {883.png}.
+	data2, mime2, apiErr := client.FetchImage(context.Background(), "{883.png}")
+	if apiErr != nil || mime2 != "image/png" || !bytes.Equal(data2, pngBytes) {
+		t.Fatalf("placeholder fetch failed: err=%v mime=%s len=%d", apiErr, mime2, len(data2))
+	}
+
+	// 3. Cross-origin SSRF must be rejected.
+	if _, _, apiErr := client.FetchImage(context.Background(), "https://evil.example.com/x.png"); apiErr == nil {
+		t.Fatal("expected cross-origin image URL to be rejected")
+	}
+
+	// 4. SVG must be rejected.
+	if _, _, apiErr := client.FetchImage(context.Background(), "index.php?m=file&f=read&t=svg&fileID=900"); apiErr == nil {
+		t.Fatal("expected image/svg+xml response to be rejected")
+	}
+
+	// 5. HTML must be rejected.
+	if _, _, apiErr := client.FetchImage(context.Background(), "index.php?m=file&f=read&t=png&fileID=901"); apiErr == nil {
+		t.Fatal("expected text/html response to be rejected")
+	}
+
+	// 6. Oversized (>5MB) image must be rejected.
+	if _, _, apiErr := client.FetchImage(context.Background(), "index.php?m=file&f=read&t=png&fileID=902"); apiErr == nil {
+		t.Fatal("expected oversized image response to be rejected")
 	}
 }

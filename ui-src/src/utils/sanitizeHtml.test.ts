@@ -81,4 +81,45 @@ describe('sanitizeUrl & resolveExternalHref', () => {
     expect(resolveExternalHref('/task-view-10.html', 'https://zentao.example.com')).toBe('https://zentao.example.com/task-view-10.html');
     expect(resolveExternalHref('https://example.com/x', 'https://zentao.example.com')).toBe('https://example.com/x');
   });
+
+  it('proxies same-origin and ZenTao placeholder images when proxyZenTaoImages is enabled', () => {
+    const html = [
+      '<p><img src="index.php?m=file&f=read&t=png&fileID=883" alt="board" /></p>',
+      '<img src="/file-read-884.png" />',
+      '<img src="{885.jpg}" />',
+      '<img src="https://zentao.example.com/data/upload/1/a.png" />',
+      '<img src="https://cdn.example.com/pic.png" />',
+      '<img data-zt-img-src="https://evil.example/ssrf.png" src="javascript:alert(1)" />',
+      '<img src="data:image/svg+xml,<svg onload=alert(1)>" />',
+    ].join('');
+
+    const out = sanitizeHtml(html, {
+      baseUrl: 'https://zentao.example.com',
+      proxyZenTaoImages: true,
+    });
+    const doc = new DOMParser().parseFromString(out, 'text/html');
+    const imgs = Array.from(doc.querySelectorAll('img'));
+
+    expect(imgs[0].getAttribute('src')).toBeNull();
+    expect(imgs[0].getAttribute('data-zt-img-src')).toBe('index.php?m=file&f=read&t=png&fileID=883');
+    expect(imgs[0].classList.contains('zt-safe-img--loading')).toBe(true);
+
+    expect(imgs[1].getAttribute('src')).toBeNull();
+    expect(imgs[1].getAttribute('data-zt-img-src')).toBe('/file-read-884.png');
+
+    expect(imgs[2].getAttribute('src')).toBeNull();
+    expect(imgs[2].getAttribute('data-zt-img-src')).toBe('index.php?m=file&f=read&t=jpg&fileID=885');
+
+    expect(imgs[3].getAttribute('src')).toBeNull();
+    expect(imgs[3].getAttribute('data-zt-img-src')).toBe('https://zentao.example.com/data/upload/1/a.png');
+
+    expect(imgs[4].getAttribute('src')).toBe('https://cdn.example.com/pic.png');
+    expect(imgs[4].getAttribute('data-zt-img-src')).toBeNull();
+
+    // Attacker-injected data-zt-img-src & unsafe schemes must be stripped.
+    expect(imgs[5].getAttribute('src')).toBeNull();
+    expect(imgs[5].getAttribute('data-zt-img-src')).toBeNull();
+    expect(imgs[6].getAttribute('src')).toBeNull();
+    expect(imgs[6].getAttribute('data-zt-img-src')).toBeNull();
+  });
 });

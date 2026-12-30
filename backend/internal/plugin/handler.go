@@ -93,6 +93,8 @@ func (h *Handler) Dispatch(method string, params map[string]any, notify func(str
 			return nil, e
 		}
 		return map[string]any{"items": items}, nil
+	case "zentao/files/image":
+		return svc.FetchImage(ctx, strVal(params["src"], ""))
 
 	// My Dashboard & Todos
 	case "zentao/my/dashboard":

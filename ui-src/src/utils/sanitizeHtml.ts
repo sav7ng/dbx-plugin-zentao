@@ -138,7 +138,39 @@ export function resolveExternalHref(raw: string, baseUrl?: string): string | nul
   }
 }
 
-export function sanitizeHtml(raw: string, options: { baseUrl?: string } = {}): string {
+const ZENTAO_IMG_PLACEHOLDER_RE = /^\{(\d+)\.(png|jpe?g|gif|webp|bmp|ico|avif)\}$/i;
+
+export function normalizeZenTaoImageSrc(raw: string): string {
+  const cleaned = stripControlChars(raw).trim();
+  const match = ZENTAO_IMG_PLACEHOLDER_RE.exec(cleaned);
+  if (match) {
+    return `index.php?m=file&f=read&t=${match[2].toLowerCase()}&fileID=${match[1]}`;
+  }
+  return cleaned;
+}
+
+export function shouldProxyZenTaoImage(safeSrc: string, baseUrl?: string): boolean {
+  const cleaned = stripControlChars(safeSrc).trim();
+  if (!cleaned || cleaned.startsWith('//')) return false;
+  if (!SCHEME_PREFIX_RE.test(cleaned)) {
+    const firstDelim = cleaned.search(/[/?#]/);
+    const head = firstDelim >= 0 ? cleaned.slice(0, firstDelim) : cleaned;
+    return !head.includes(':');
+  }
+  const base = parseHttpBase(baseUrl);
+  if (!base) return false;
+  try {
+    const parsed = new URL(cleaned);
+    return parsed.origin === base.origin;
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeHtml(
+  raw: string,
+  options: { baseUrl?: string; proxyZenTaoImages?: boolean } = {},
+): string {
   if (!raw) return '';
 
   const purified = DOMPurify.sanitize(raw, {
@@ -199,9 +231,16 @@ export function sanitizeHtml(raw: string, options: { baseUrl?: string } = {}): s
       if (tag === 'img') {
         const rawSrc = el.getAttribute('src');
         if (rawSrc !== null) {
-          const safeSrc = sanitizeUrl(rawSrc, { allowRelative: true, baseUrl: options.baseUrl });
+          const normalized = normalizeZenTaoImageSrc(rawSrc);
+          const safeSrc = sanitizeUrl(normalized, { allowRelative: true, baseUrl: options.baseUrl });
           if (safeSrc) {
-            el.setAttribute('src', safeSrc);
+            if (options.proxyZenTaoImages && shouldProxyZenTaoImage(safeSrc, options.baseUrl)) {
+              el.removeAttribute('src');
+              el.setAttribute('data-zt-img-src', safeSrc);
+              el.classList.add('zt-safe-img', 'zt-safe-img--loading');
+            } else {
+              el.setAttribute('src', safeSrc);
+            }
           } else {
             el.removeAttribute('src');
           }

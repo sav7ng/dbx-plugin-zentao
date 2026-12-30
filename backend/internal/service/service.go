@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -488,4 +489,21 @@ func parseCommaIntList(s string) []int {
 		}
 	}
 	return out
+}
+
+// ImageData represents a validated same-origin ZenTao bitmap encoded for sandbox rendering.
+type ImageData struct {
+	ContentType string `json:"contentType"`
+	DataURL     string `json:"dataUrl"`
+}
+
+func (s *Service) FetchImage(ctx context.Context, rawSrc string) (*ImageData, *zentao.APIError) {
+	data, contentType, err := s.client.FetchImage(ctx, rawSrc)
+	if err != nil {
+		return nil, err
+	}
+	return &ImageData{
+		ContentType: contentType,
+		DataURL:     "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(data),
+	}, nil
 }

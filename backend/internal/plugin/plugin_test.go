@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -1266,5 +1267,75 @@ func TestGetTaskBugStoryFallbackToPageViewWhenRestReturnsHTML(t *testing.T) {
 		if !strings.Contains(string(storyBytes), want) {
 			t.Fatalf("story fallback missing %q in %s", want, string(storyBytes))
 		}
+	}
+}
+
+func TestFetchImageRPC(t *testing.T) {
+	pngBytes, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"rest-img-tok"}`))
+		case r.URL.Path == "/api.php/v1/user":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"profile":{"id":1,"account":"dev1","realname":"Dev One"}}`))
+		case r.URL.Path == "/api.php/v1/users":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"users":[{"id":1,"account":"dev1","realname":"Dev One"}]}`))
+		case r.URL.Path == "/index.php" && r.URL.Query().Get("f") == "login":
+			http.SetCookie(w, &http.Cookie{Name: "zentaosid", Value: "sid-img", Path: "/"})
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"result":"success","user":{"account":"dev1"}}`))
+		case r.URL.Path == "/index.php" && r.URL.Query().Get("m") == "file" && r.URL.Query().Get("f") == "read":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBytes)
+		case r.URL.Path == "/index.php" && r.URL.Query().Get("m") == "my":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"success","data":"{}"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	if _, err := h.Dispatch("connection/connect", map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-img",
+			"name":            "Image Proxy ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	res, apiErr := h.Dispatch("zentao/files/image", map[string]any{
+		"connectionId": "conn-img",
+		"src":          "index.php?m=file&f=read&t=png&fileID=883",
+	}, func(string, any) {})
+	if apiErr != nil {
+		t.Fatalf("zentao/files/image failed: %v", apiErr)
+	}
+	raw, _ := json.Marshal(res)
+	var out struct {
+		ContentType string `json:"contentType"`
+		DataURL     string `json:"dataUrl"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.ContentType != "image/png" || !strings.HasPrefix(out.DataURL, "data:image/png;base64,") {
+		t.Fatalf("unexpected image RPC response: %+v", out)
 	}
 }
