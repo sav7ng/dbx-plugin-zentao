@@ -3,8 +3,10 @@ package plugin
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -25,22 +27,19 @@ func detectEndpoint(lifecycle lifecycleParams) (map[string]any, *zentao.APIError
 	}
 
 	cfg := lifecycle.Connection.ExternalConfig
-	configuredScheme := strings.ToLower(strings.TrimSpace(strVal(cfg["scheme"], "http")))
+	configuredScheme := strings.ToLower(strings.TrimSpace(strVal(cfg["scheme"], "https")))
 	configuredPath := strVal(cfg["context_path"], "/")
 	insecureTLS := boolVal(cfg["skip_tls_verify"])
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	schemes := unique([]string{configuredScheme, "http", "https"})
+	schemes := unique([]string{configuredScheme, "https", "http"})
 	paths := unique([]string{configuredPath, "/", "/zentao"})
 	tried := make([]string, 0, 6)
 
-	httpClient := &http.Client{
-		Timeout: 4 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: insecureTLS}, //nolint:gosec
-		},
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: insecureTLS}, //nolint:gosec
 	}
 
 	for _, scheme := range schemes {
@@ -51,6 +50,28 @@ func detectEndpoint(lifecycle lifecycleParams) (map[string]any, *zentao.APIError
 			baseURL, err := zentao.BuildBaseURL(scheme, host, port, p)
 			if err != nil {
 				continue
+			}
+			parsedBase, parseErr := url.Parse(baseURL)
+			if parseErr != nil {
+				continue
+			}
+			httpClient := &http.Client{
+				Timeout:   4 * time.Second,
+				Transport: transport,
+				CheckRedirect: func(req *http.Request, via []*http.Request) error {
+					if len(via) >= 10 {
+						return fmt.Errorf("stopped after %d redirects", len(via))
+					}
+					if !strings.EqualFold(req.URL.Scheme, parsedBase.Scheme) ||
+						!strings.EqualFold(req.URL.Hostname(), parsedBase.Hostname()) ||
+						urlEffectivePort(req.URL) != urlEffectivePort(parsedBase) {
+						req.Header.Del("Token")
+						req.Header.Del("Authorization")
+						req.Header.Del("Cookie")
+						return fmt.Errorf("refusing cross-origin redirect")
+					}
+					return nil
+				},
 			}
 			tried = append(tried, baseURL)
 			hasRest, hasPage, reachable := probeZenTao(ctx, httpClient, baseURL)
@@ -121,6 +142,19 @@ func probeZenTao(ctx context.Context, client *http.Client, baseURL string) (hasR
 	}
 
 	return hasRest, hasPage, reachable
+}
+
+func urlEffectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		return "80"
+	}
+	return ""
 }
 
 func unique(items []string) []string {

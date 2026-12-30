@@ -337,7 +337,7 @@ func resolveEndpoint(lc lifecycleParams) (zentao.EndpointConfig, *zentao.APIErro
 		port = lc.Connection.Port
 	}
 	cfg := lc.Connection.ExternalConfig
-	scheme := strings.ToLower(strings.TrimSpace(strVal(cfg["scheme"], "http")))
+	scheme := strings.ToLower(strings.TrimSpace(strVal(cfg["scheme"], "https")))
 	contextPath := strVal(cfg["context_path"], "/")
 
 	baseURL, err := zentao.BuildBaseURL(scheme, host, port, contextPath)

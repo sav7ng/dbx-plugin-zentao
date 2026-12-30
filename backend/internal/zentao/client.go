@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -47,21 +48,65 @@ func NewClient(cfg EndpointConfig) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	baseParsed, parseErr := url.Parse(cfg.BaseURL)
+	if parseErr != nil {
+		return nil, parseErr
+	}
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.InsecureTLS}, //nolint:gosec // explicit user config for self-signed certs
 	}
+	checkRedirect := newSameOriginRedirectCheck(baseParsed)
 	return &Client{
 		cfg: cfg,
 		httpClient: &http.Client{
-			Timeout:   cfg.Timeout,
-			Transport: transport,
+			Timeout:       cfg.Timeout,
+			Transport:     transport,
+			CheckRedirect: checkRedirect,
 		},
 		pageClient: &http.Client{
-			Timeout:   cfg.Timeout,
-			Transport: transport,
-			Jar:       jar,
+			Timeout:       cfg.Timeout,
+			Transport:     transport,
+			Jar:           jar,
+			CheckRedirect: checkRedirect,
 		},
 	}, nil
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		return "80"
+	}
+	return ""
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) &&
+		effectivePort(a) == effectivePort(b)
+}
+
+func newSameOriginRedirectCheck(base *url.URL) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after %d redirects", len(via))
+		}
+		if !sameOrigin(req.URL, base) {
+			req.Header.Del("Token")
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
+			return fmt.Errorf("refusing cross-origin redirect to %s://%s", req.URL.Scheme, req.URL.Host)
+		}
+		return nil
+	}
 }
 
 func (c *Client) BaseURL() string {
@@ -150,7 +195,7 @@ func (c *Client) restRequestOnce(ctx context.Context, method, path string, body 
 	if body != nil {
 		encoded, marshalErr := json.Marshal(body)
 		if marshalErr != nil {
-			return nil, usedTokenGen, NewErrorWithDetail(ErrInvalidParams, "序列化请求体失败", marshalErr.Error())
+			return nil, usedTokenGen, NewErrorWithDetail(ErrInvalidParams, "序列化请求体失败", Redact(marshalErr.Error(), c.cfg.Secrets()...))
 		}
 		reader = bytes.NewReader(encoded)
 	}
@@ -173,7 +218,7 @@ func (c *Client) restRequestOnce(ctx context.Context, method, path string, body 
 
 	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if readErr != nil {
-		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "读取禅道 REST 响应失败", readErr.Error())
+		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "读取禅道 REST 响应失败", Redact(readErr.Error(), c.cfg.Secrets()...))
 	}
 
 	if resp.StatusCode >= 400 {
@@ -310,7 +355,7 @@ func (c *Client) pageCallOnce(ctx context.Context, method, module, fn string, pa
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "读取禅道内置 JSON 响应失败", err.Error())
+		return nil, usedTokenGen, usedPageGen, NewErrorWithDetail(ErrUpstream, "读取禅道内置 JSON 响应失败", Redact(err.Error(), c.cfg.Secrets()...))
 	}
 
 	// Detect redirect to login HTML or login URL.

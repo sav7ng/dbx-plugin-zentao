@@ -1,57 +1,43 @@
-import React, { useMemo } from 'react';
-import { Empty } from 'antd';
-
-const ALLOWED_TAGS = new Set([
-  'p', 'br', 'div', 'span', 'b', 'strong', 'i', 'em', 'u', 's', 'del',
-  'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote',
-  'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img', 'hr',
-]);
-
-function sanitizeHTML(raw: string): string {
-  if (!raw) return '';
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(raw, 'text/html');
-
-  const walk = (node: Node) => {
-    const children = Array.from(node.childNodes);
-    for (const child of children) {
-      if (child.nodeType === Node.ELEMENT_NODE) {
-        const el = child as HTMLElement;
-        const tag = el.tagName.toLowerCase();
-        if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object' || tag === 'embed' || tag === 'form') {
-          el.remove();
-          continue;
-        }
-        if (!ALLOWED_TAGS.has(tag)) {
-          const frag = doc.createDocumentFragment();
-          while (el.firstChild) frag.appendChild(el.firstChild);
-          el.replaceWith(frag);
-          walk(node);
-          return;
-        }
-        for (const attr of Array.from(el.attributes)) {
-          const name = attr.name.toLowerCase();
-          const val = attr.value.trim().toLowerCase();
-          if (name.startsWith('on') || name === 'style' || ((name === 'href' || name === 'src') && (val.startsWith('javascript:') || val.startsWith('vbscript:') || val.startsWith('data:text/html')))) {
-            el.removeAttribute(attr.name);
-          }
-        }
-        if (tag === 'a') {
-          el.setAttribute('rel', 'noopener noreferrer');
-        }
-        walk(el);
-      }
-    }
-  };
-
-  walk(doc.body);
-  return doc.body.innerHTML;
-}
+import React, { useCallback, useMemo } from 'react';
+import { Empty, message } from 'antd';
+import { openExternalUrl } from '../bridge/dbx';
+import { useWorkbench } from '../context/WorkbenchContext';
+import { resolveExternalHref, sanitizeHtml } from '../utils/sanitizeHtml';
 
 export const SafeHtml: React.FC<{ html?: string; emptyText?: string }> = ({ html, emptyText = '-' }) => {
-  const clean = useMemo(() => sanitizeHTML(html || ''), [html]);
+  const { status, locale } = useWorkbench();
+  const baseUrl = status?.baseUrl;
+
+  const clean = useMemo(() => sanitizeHtml(html || '', { baseUrl }), [html, baseUrl]);
+
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rawHref = anchor.getAttribute('href') || '';
+      const safeUrl = resolveExternalHref(rawHref, baseUrl);
+      if (!safeUrl) {
+        message.warning(locale === 'en' ? 'Blocked unsafe link' : '已拦截不安全的链接');
+        return;
+      }
+
+      void openExternalUrl(safeUrl).then((res) => {
+        if (res === 'copied') {
+          message.info(locale === 'en' ? 'Link copied to clipboard' : '链接已复制到剪贴板');
+        } else if (res === 'failed') {
+          message.warning(locale === 'en' ? 'Unable to open link' : '无法打开该链接');
+        }
+      });
+    },
+    [baseUrl, locale],
+  );
+
   if (!clean.trim()) {
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText} />;
   }
-  return <div className="zt-safe-html" dangerouslySetInnerHTML={{ __html: clean }} />;
+  return <div className="zt-safe-html" onClick={handleClick} dangerouslySetInnerHTML={{ __html: clean }} />;
 };

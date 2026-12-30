@@ -293,7 +293,7 @@ func (c *Client) fetchSessionIDLocked(ctx context.Context) (string, string, int,
 	endpoint := c.cfg.BaseURL + "/index.php?m=api&f=getSessionID&t=json"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return "", "", 0, NewErrorWithDetail(ErrUpstream, "创建会话请求失败", err.Error())
+		return "", "", 0, NewErrorWithDetail(ErrUpstream, "创建会话请求失败", Redact(err.Error(), c.cfg.Secrets()...))
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.pageClient.Do(req)
@@ -313,7 +313,7 @@ func (c *Client) fetchSessionIDLocked(ctx context.Context) (string, string, int,
 		Rand        FlexInt `json:"rand"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return "", "", 0, NewErrorWithDetail(ErrPageAPI, "解析禅道 getSessionID 数据失败", truncate(string(data), 160))
+		return "", "", 0, NewErrorWithDetail(ErrPageAPI, "解析禅道 getSessionID 数据失败", truncate(Redact(string(data), c.cfg.Secrets()...), 160))
 	}
 	if payload.SessionName == "" {
 		payload.SessionName = "zentaosid"
@@ -342,9 +342,10 @@ func (c *Client) attemptPageLoginLocked(ctx context.Context, sessName, sessID, p
 	form.Set("keepLogin", "on")
 	form.Set("referer", "/")
 
+	secrets := append(c.cfg.Secrets(), password, sessID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return false, sessID, err.Error()
+		return false, sessID, Redact(err.Error(), secrets...)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
@@ -355,7 +356,7 @@ func (c *Client) attemptPageLoginLocked(ctx context.Context, sessName, sessID, p
 
 	resp, err := c.pageClient.Do(req)
 	if err != nil {
-		return false, sessID, err.Error()
+		return false, sessID, Redact(err.Error(), secrets...)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -365,6 +366,7 @@ func (c *Client) attemptPageLoginLocked(ctx context.Context, sessName, sessID, p
 	for _, ck := range resp.Cookies() {
 		if ck.Name == sessName && strings.TrimSpace(ck.Value) != "" {
 			activeSID = strings.TrimSpace(ck.Value)
+			secrets = append(secrets, activeSID)
 		}
 	}
 
@@ -379,7 +381,7 @@ func (c *Client) attemptPageLoginLocked(ctx context.Context, sessName, sessID, p
 		Data    json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(body), &envelope); err != nil {
-		return false, activeSID, truncate(string(body), 160)
+		return false, activeSID, truncate(Redact(string(body), secrets...), 160)
 	}
 	msg := strings.TrimSpace(string(envelope.Reason))
 	if msg == "" {

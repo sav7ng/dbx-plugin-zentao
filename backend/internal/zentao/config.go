@@ -70,7 +70,7 @@ func BuildBaseURL(scheme, rawHost string, port int, contextPath string) (string,
 
 	normScheme := strings.ToLower(strings.TrimSpace(scheme))
 	if normScheme == "" {
-		normScheme = "http"
+		normScheme = "https"
 	}
 
 	normPath := strings.TrimSpace(contextPath)

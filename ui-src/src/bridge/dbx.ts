@@ -166,16 +166,29 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 export async function openExternalUrl(url: string): Promise<'opened' | 'copied' | 'failed'> {
+  let safeUrl = '';
+  try {
+    const cleaned = url.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+    if (!cleaned || cleaned.startsWith('//')) return 'failed';
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return 'failed';
+    }
+    safeUrl = parsed.href;
+  } catch {
+    return 'failed';
+  }
+
   const bridge = getBridge();
   if (bridge?.capabilities?.openUrl && bridge.openUrl) {
     try {
-      const res = await bridge.openUrl(url);
+      const res = await bridge.openUrl(safeUrl);
       if (res?.opened) return 'opened';
-      return 'failed';
+      // Fall through to clipboard copy when host restricts openUrl allowlist.
     } catch {
       // Fall through to clipboard copy.
     }
   }
-  const copied = await copyText(url);
+  const copied = await copyText(safeUrl);
   return copied ? 'copied' : 'failed';
 }

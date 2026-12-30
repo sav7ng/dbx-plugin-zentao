@@ -7,7 +7,7 @@
   "source": "https://github.com/sav7ng/dbx-plugin-zentao",
   "homepage": "https://github.com/sav7ng/dbx-plugin-zentao",
   "license": "MIT",
-  "releaseNotes": "v0.1.5: Fixes ZenTao 20.4 task workhour logging (task/recordWorkhour uses singular date[1] base field instead of dates[1]), adds non-negative remaining-hours validation, and recursively extracts nested ZenTao batch-form validation errors instead of falling back to a generic rejection message.",
+  "releaseNotes": "v0.1.6: Security hardening release — replaces custom SafeHtml filter with DOMPurify + strict C0/C1 control-char stripping and http/https URL allowlist (removing srcset/ping/xlink:href/formaction and routing links through host openUrl with XSS regression tests), enforces same-origin redirects and strips Token/Authorization/Cookie on cross-origin 302s, defaults connection scheme to https (port 443) with explicit plaintext HTTP warning, and unifies secret redaction across auth error paths.",
   "localizations": {
     "zh-CN": {
       "name": "禅道（ZenTao）",

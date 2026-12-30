@@ -9,7 +9,7 @@ on:
         description: Existing GitHub Release tag to build and upload assets to
         required: true
         type: string
-        default: v0.1.5
+        default: v0.1.6
 
 permissions:
   contents: write

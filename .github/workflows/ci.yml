@@ -35,6 +35,7 @@ jobs:
         with:
           node-version: "22"
       - run: pnpm --dir ui-src install --no-frozen-lockfile
+      - run: pnpm --dir ui-src run test
       - run: pnpm --dir ui-src run build
       - name: Verify relative asset paths
         run: |

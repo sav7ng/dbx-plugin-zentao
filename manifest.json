@@ -4,7 +4,7 @@
   "id": "io.github.sav7ng.zentao",
   "name": "ZenTao",
   "icon": "assets/plugin.svg",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "publisher": "sav7ng",
   "description": "ZenTao Open Source 20.4+ console and MCP bridge inside DBX: My Dashboard, Todos, Products, Stories, Projects, Executions, Tasks with workhour logging, and Bugs.",
   "source": "https://github.com/sav7ng/dbx-plugin-zentao",
@@ -52,7 +52,7 @@
           "key": "host",
           "label": "Host or URL",
           "type": "text",
-          "placeholder": "127.0.0.1 or https://zentao.example.com",
+          "placeholder": "zentao.example.com or https://zentao.example.com",
           "description": "Hostname/IP, or paste the full ZenTao base URL.",
           "binding": "host",
           "required": true
@@ -61,7 +61,7 @@
           "key": "port",
           "label": "Port",
           "type": "number",
-          "default": 80,
+          "default": 443,
           "binding": "port",
           "required": true
         },
@@ -69,11 +69,12 @@
           "key": "scheme",
           "label": "Protocol",
           "type": "select",
-          "default": "http",
+          "default": "https",
+          "description": "HTTPS is recommended to protect credentials in transit. Use http only on trusted private/LAN networks (credentials are sent in plaintext over HTTP).",
           "binding": "config",
           "options": [
-            { "label": "http", "value": "http" },
-            { "label": "https", "value": "https" }
+            { "label": "https", "value": "https" },
+            { "label": "http", "value": "http" }
           ]
         },
         {
@@ -284,11 +285,14 @@
             "display_name": { "label": "连接名称" },
             "host": {
               "label": "主机或 URL",
-              "placeholder": "127.0.0.1 或 https://zentao.example.com",
+              "placeholder": "zentao.example.com 或 https://zentao.example.com",
               "description": "填写主机名/IP，或直接粘贴完整的禅道根地址。"
             },
             "port": { "label": "端口" },
-            "scheme": { "label": "协议" },
+            "scheme": {
+              "label": "协议",
+              "description": "推荐使用 https 加密传输凭据；仅在可信内网环境选择 http（账号/密码/Token 将以明文传输）。"
+            },
             "context_path": {
               "label": "上下文路径",
               "placeholder": "/ 或 /zentao",

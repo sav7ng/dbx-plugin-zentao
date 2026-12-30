@@ -21,6 +21,7 @@ func TestBuildBaseURL(t *testing.T) {
 		{"http", "127.0.0.1", "zentao/", "http://127.0.0.1/zentao", 80, false},
 		{"http", "https://zentao.example.com:8443/zentao/index.php", "/", "https://zentao.example.com:8443/zentao", 80, false},
 		{"https", "zentao.example.com", "/", "https://zentao.example.com", 443, false},
+		{"", "zentao.example.com", "/", "https://zentao.example.com", 0, false},
 		{"ftp", "example.com", "/", "", 21, true},
 		{"http", "", "/", "", 80, true},
 	}
@@ -498,5 +499,111 @@ func TestDecodePageEnvelopeNestedBatchErrors(t *testing.T) {
 	wantMixed := "top error; left: 剩余工时必填"
 	if mixedErr.Detail != wantMixed {
 		t.Fatalf("unexpected mixed error detail: got %q, want %q", mixedErr.Detail, wantMixed)
+	}
+}
+
+func TestCrossOriginRedirectRejectedAndTokenNotLeaked(t *testing.T) {
+	var targetHits int32
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&targetHits, 1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"leaked":true}`))
+	}))
+	defer targetSrv.Close()
+
+	originSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api.php/v1/tokens" {
+			_, _ = w.Write([]byte(`{"token":"secret-tok-123"}`))
+			return
+		}
+		http.Redirect(w, r, targetSrv.URL+"/steal", http.StatusFound)
+	}))
+	defer originSrv.Close()
+
+	client, err := NewClient(EndpointConfig{
+		BaseURL:  originSrv.URL,
+		Username: "alice",
+		Password: "pw",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	if _, apiErr := client.RestRequest(ctx, http.MethodGet, "/products", nil); apiErr == nil {
+		t.Fatal("expected RestRequest cross-origin redirect to fail")
+	}
+	if _, apiErr := client.PageGet(ctx, "my", "todo", []QueryParam{{Key: "type", Value: "all"}}); apiErr == nil {
+		t.Fatal("expected PageGet cross-origin redirect to fail")
+	}
+	if hits := atomic.LoadInt32(&targetHits); hits != 0 {
+		t.Fatalf("expected 0 requests to cross-origin redirect target, got %d", hits)
+	}
+}
+
+func TestAuthErrorsRedactSecrets(t *testing.T) {
+	const (
+		secretPass   = "super-secret-password-xyz"
+		secretToken  = "super-secret-token-abc"
+		secretCookie = "zentaosid=super-secret-cookie-999"
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m := r.URL.Query().Get("m")
+		f := r.URL.Query().Get("f")
+		if m == "api" && f == "getSessionID" {
+			// Return malformed session payload echoing configured secrets.
+			_, _ = w.Write([]byte(`{"status":"success","data":"not-json-` + secretPass + `-` + secretToken + `-` + secretCookie + `"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	client, err := NewClient(EndpointConfig{
+		BaseURL:  srv.URL,
+		Username: "alice",
+		Password: secretPass,
+		APIToken: secretToken,
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, _, apiErr := client.fetchSessionIDLocked(context.Background())
+	if apiErr == nil {
+		t.Fatal("expected error from malformed getSessionID")
+	}
+	for _, s := range []string{secretPass, secretToken} {
+		if strings.Contains(apiErr.Detail, s) || strings.Contains(apiErr.Error(), s) {
+			t.Fatalf("getSessionID error leaked secret %q: %s", s, apiErr.Error())
+		}
+	}
+
+	// Verify malformed login response also redacts password and session ID.
+	loginSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`not-json-login-` + secretPass + `-sid-secret-888`))
+	}))
+	defer loginSrv.Close()
+
+	loginClient, err := NewClient(EndpointConfig{
+		BaseURL:  loginSrv.URL,
+		Username: "alice",
+		Password: secretPass,
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, _, errMsg := loginClient.attemptPageLoginLocked(context.Background(), "zentaosid", "sid-secret-888", secretPass, 123)
+	if ok {
+		t.Fatal("expected malformed login response to fail")
+	}
+	for _, s := range []string{secretPass, "sid-secret-888"} {
+		if strings.Contains(errMsg, s) {
+			t.Fatalf("attemptPageLoginLocked error leaked secret %q: %s", s, errMsg)
+		}
 	}
 }
