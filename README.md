@@ -15,6 +15,7 @@
 <br />
 <a href="https://dbxio.com">DBX 官网</a> ·
 <a href="https://github.com/t8y2/dbx-store">DBX 插件商店</a> ·
+<a href="#sav7ng-dbx-插件矩阵">sav7ng 插件矩阵</a> ·
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/releases">Releases</a> ·
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/issues">提交反馈</a>
 </p>
@@ -105,6 +106,20 @@
 - [x] **REST v1 + 内置 JSON 双通道**：自动按位置保序编码禅道 GET 路由参数，正确解包双层 JSON 响应并兼容 20.4 异构字段
 - [x] **会话稳健与降级**：优先复用 REST Token 作为 `zentaosid`，遇 `401`/登录页自动续期重登；非管理员账号自动从内置 JSON 提取团队用户列表；仅开放 REST v1 时优雅降级并提示诊断信息
 - [x] **沙箱与脱敏**：前端采用 `MemoryRouter` 与相对资源路径 `base: "./"`，禅道富文本经 `SafeHtml` 清洗，日志仅输出至 `stderr` 且自动脱敏
+
+## sav7ng DBX 插件矩阵
+
+`sav7ng` 出品的 DBX 插件遵循统一的设计与工程规范：**原生融合 DBX 浅/深色极简主题**、**纯 Go Native Sidecar 架构**、**最小权限分级的 MCP 工具集**，开箱即用并支持通过 AI 客户端跨插件联动编排，构建一站式研发协作与运维工作台。
+
+| Logo | 插件 | 适用平台 | 核心能力 | MCP 工具 | 状态 |
+| :---: | :--- | :--- | :--- | :---: | :---: |
+| <a href="https://github.com/sav7ng/dbx-plugin-zentao"><img src="./assets/plugin.svg" width="32" height="32" alt="dbx-plugin-zentao" /></a> | **[dbx-plugin-zentao](https://github.com/sav7ng/dbx-plugin-zentao)**（当前项目） | ZenTao 20.4+ | 我的地盘、工作报告、消息中心、需求/项目/执行/任务工时、Bug 跟踪 | 40 | 已上架 DBX Store |
+| <a href="https://github.com/sav7ng/dbx-plugin-xxl-job"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-xxl-job/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-xxl-job" /></a> | **[dbx-plugin-xxl-job](https://github.com/sav7ng/dbx-plugin-xxl-job)** | XXL-JOB 2.3.x / 2.4.0 / 3.x | 可视化控制台、任务调度与实时日志查看、AI 发版编排 | 27 | 开源发布 |
+| 🧩 | **更多研发 / 运维插件** | — | 持续按同一视觉与 MCP 联动规范扩展 | — | Coming Soon |
+
+> **跨插件 AI 联动示例**：在 DBX AI 助手或 Claude Code / Cursor 中同时启用 `dbx-plugin-zentao` 与 `dbx-plugin-xxl-job` 后，可一句话串联**「查询禅道待处理任务 → 检查/触发对应 XXL-JOB 调度任务并追踪实时日志 → 回写禅道任务状态、工时与今日工作日报」**。
+
+关注 [github.com/sav7ng](https://github.com/sav7ng) 获取后续同系列 DBX 插件更新。
 
 ## 本地开发与打包
 
