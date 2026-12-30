@@ -176,26 +176,46 @@ func (s *Service) GetBug(ctx context.Context, id int) (*zentao.Bug, *zentao.APIE
 	if id <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "Bug ID 无效")
 	}
-	body, err := s.client.RestRequest(ctx, http.MethodGet, fmt.Sprintf("/bugs/%d", id), nil)
-	if err != nil {
-		return nil, err
-	}
-	var raw rawBug
-	if unmarshalErr := json.Unmarshal(body, &raw); unmarshalErr != nil {
-		return nil, zentao.NewErrorWithDetail(zentao.ErrUpstream, "解析 Bug 详情失败", unmarshalErr.Error())
-	}
-	bug := s.convertBug(raw)
+	var bug zentao.Bug
+	haveBug := false
 
-	// Best-effort enrich with action history from built-in JSON.
-	if data, pageErr := s.client.PageGet(ctx, "bug", "view", []zentao.QueryParam{{Key: "bugID", Value: intStr(id)}}); pageErr == nil {
+	body, restErr := s.client.RestRequest(ctx, http.MethodGet, fmt.Sprintf("/bugs/%d", id), nil)
+	if restErr == nil {
+		var raw rawBug
+		if unmarshalErr := json.Unmarshal(body, &raw); unmarshalErr == nil && int(raw.ID) > 0 {
+			bug = s.convertBug(raw)
+			haveBug = true
+		} else if unmarshalErr != nil {
+			restErr = zentao.NewErrorWithDetail(zentao.ErrUpstream, "解析 Bug 详情失败", unmarshalErr.Error())
+		}
+	}
+
+	// Enrich from built-in JSON (and fall back to it completely when REST v1 fails or returns HTML).
+	data, pageErr := s.client.PageGet(ctx, "bug", "view", []zentao.QueryParam{{Key: "bugID", Value: intStr(id)}})
+	if pageErr == nil {
 		var p struct {
 			Actions json.RawMessage `json:"actions"`
 			Users   json.RawMessage `json:"users"`
+			Bug     rawBug          `json:"bug"`
 		}
 		if json.Unmarshal(data, &p) == nil {
 			s.mergeUserMap(zentao.DecodeStringMap(p.Users))
+			if !haveBug && int(p.Bug.ID) > 0 {
+				bug = s.convertBug(p.Bug)
+				haveBug = true
+			}
 			bug.Actions = decodeActions(p.Actions)
 		}
+	}
+
+	if !haveBug {
+		if restErr != nil {
+			return nil, restErr
+		}
+		if pageErr != nil {
+			return nil, pageErr
+		}
+		return nil, zentao.NewError(zentao.ErrUpstream, "未能获取 Bug 详情")
 	}
 	return &bug, nil
 }

@@ -335,27 +335,37 @@ func (s *Service) GetTask(ctx context.Context, id int) (*zentao.Task, *zentao.AP
 	if id <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "任务 ID 无效")
 	}
-	body, err := s.client.RestRequest(ctx, http.MethodGet, fmt.Sprintf("/tasks/%d", id), nil)
-	if err != nil {
-		return nil, err
-	}
-	var raw rawTask
-	if unmarshalErr := json.Unmarshal(body, &raw); unmarshalErr != nil {
-		return nil, zentao.NewErrorWithDetail(zentao.ErrUpstream, "解析任务详情失败", unmarshalErr.Error())
-	}
-	task := s.convertTask(raw)
+	var task zentao.Task
+	haveTask := false
 
-	// Best-effort enrich with action history and effort records from built-in JSON.
-	if data, pageErr := s.client.PageGet(ctx, "task", "view", []zentao.QueryParam{{Key: "taskID", Value: intStr(id)}}); pageErr == nil {
+	body, restErr := s.client.RestRequest(ctx, http.MethodGet, fmt.Sprintf("/tasks/%d", id), nil)
+	if restErr == nil {
+		var raw rawTask
+		if unmarshalErr := json.Unmarshal(body, &raw); unmarshalErr == nil && int(raw.ID) > 0 {
+			task = s.convertTask(raw)
+			haveTask = true
+		} else if unmarshalErr != nil {
+			restErr = zentao.NewErrorWithDetail(zentao.ErrUpstream, "解析任务详情失败", unmarshalErr.Error())
+		}
+	}
+
+	// Enrich from built-in JSON (and fall back to it completely when REST v1 fails or returns HTML).
+	data, pageErr := s.client.PageGet(ctx, "task", "view", []zentao.QueryParam{{Key: "taskID", Value: intStr(id)}})
+	if pageErr == nil {
 		var p struct {
 			Actions json.RawMessage `json:"actions"`
 			Users   json.RawMessage `json:"users"`
 			Task    struct {
+				rawTask
 				Efforts json.RawMessage `json:"efforts"`
 			} `json:"task"`
 		}
 		if json.Unmarshal(data, &p) == nil {
 			s.mergeUserMap(zentao.DecodeStringMap(p.Users))
+			if !haveTask && int(p.Task.ID) > 0 {
+				task = s.convertTask(p.Task.rawTask)
+				haveTask = true
+			}
 			task.Actions = decodeActions(p.Actions)
 			type rawEffort struct {
 				ID       zentao.FlexInt    `json:"id"`
@@ -380,6 +390,16 @@ func (s *Service) GetTask(ctx context.Context, id int) (*zentao.Task, *zentao.AP
 				}
 			}
 		}
+	}
+
+	if !haveTask {
+		if restErr != nil {
+			return nil, restErr
+		}
+		if pageErr != nil {
+			return nil, pageErr
+		}
+		return nil, zentao.NewError(zentao.ErrUpstream, "未能获取任务详情")
 	}
 	return &task, nil
 }

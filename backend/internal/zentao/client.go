@@ -159,10 +159,13 @@ func (c *Client) setPageStatus(ok bool, errMsg string) {
 // RestRequest executes a JSON request against /api.php/v1/<path>, refreshing the
 // token once automatically on HTTP 401 or auth expiry error.
 func (c *Client) RestRequest(ctx context.Context, method, path string, body any) ([]byte, *APIError) {
-	data, usedTokenGen, apiErr := c.restRequestOnce(ctx, method, path, body)
+	data, usedToken, usedTokenGen, apiErr := c.restRequestOnce(ctx, method, path, body)
 	if apiErr != nil && (apiErr.Status == http.StatusUnauthorized || apiErr.Code == ErrAuth) {
 		c.InvalidateTokenIfGen(usedTokenGen)
-		retryData, _, retryErr := c.restRequestOnce(ctx, method, path, body)
+		if usedToken != "" && usedToken == c.currentPageSessionID() {
+			c.InvalidatePageSession()
+		}
+		retryData, _, _, retryErr := c.restRequestOnce(ctx, method, path, body)
 		return retryData, retryErr
 	}
 	return data, apiErr
@@ -179,10 +182,10 @@ func (c *Client) RestRequestWithFallback(ctx context.Context, method, primaryPat
 	return data, apiErr
 }
 
-func (c *Client) restRequestOnce(ctx context.Context, method, path string, body any) ([]byte, uint64, *APIError) {
+func (c *Client) restRequestOnce(ctx context.Context, method, path string, body any) ([]byte, string, uint64, *APIError) {
 	token, err := c.EnsureToken(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, "", 0, err
 	}
 	usedTokenGen := c.tokenGenSnapshot()
 
@@ -195,14 +198,14 @@ func (c *Client) restRequestOnce(ctx context.Context, method, path string, body 
 	if body != nil {
 		encoded, marshalErr := json.Marshal(body)
 		if marshalErr != nil {
-			return nil, usedTokenGen, NewErrorWithDetail(ErrInvalidParams, "序列化请求体失败", Redact(marshalErr.Error(), c.cfg.Secrets()...))
+			return nil, token, usedTokenGen, NewErrorWithDetail(ErrInvalidParams, "序列化请求体失败", Redact(marshalErr.Error(), c.cfg.Secrets()...))
 		}
 		reader = bytes.NewReader(encoded)
 	}
 
 	req, reqErr := http.NewRequestWithContext(ctx, method, endpoint, reader)
 	if reqErr != nil {
-		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "创建 REST 请求失败", Redact(reqErr.Error(), c.cfg.Secrets()...))
+		return nil, token, usedTokenGen, NewErrorWithDetail(ErrUpstream, "创建 REST 请求失败", Redact(reqErr.Error(), c.cfg.Secrets()...))
 	}
 	req.Header.Set("Token", token)
 	req.Header.Set("Accept", "application/json")
@@ -212,13 +215,13 @@ func (c *Client) restRequestOnce(ctx context.Context, method, path string, body 
 
 	resp, doErr := c.httpClient.Do(req)
 	if doErr != nil {
-		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "请求禅道 REST API 失败", Redact(doErr.Error(), c.cfg.Secrets()...))
+		return nil, token, usedTokenGen, NewErrorWithDetail(ErrUpstream, "请求禅道 REST API 失败", Redact(doErr.Error(), c.cfg.Secrets()...))
 	}
 	defer resp.Body.Close()
 
 	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if readErr != nil {
-		return nil, usedTokenGen, NewErrorWithDetail(ErrUpstream, "读取禅道 REST 响应失败", Redact(readErr.Error(), c.cfg.Secrets()...))
+		return nil, token, usedTokenGen, NewErrorWithDetail(ErrUpstream, "读取禅道 REST 响应失败", Redact(readErr.Error(), c.cfg.Secrets()...))
 	}
 
 	if resp.StatusCode >= 400 {
@@ -234,9 +237,15 @@ func (c *Client) restRequestOnce(ctx context.Context, method, path string, body 
 			strings.Contains(msg, "重新登录") {
 			apiErr.Code = ErrAuth
 		}
-		return nil, usedTokenGen, apiErr
+		return nil, token, usedTokenGen, apiErr
 	}
-	return respBody, usedTokenGen, nil
+	if bytes.HasPrefix(bytes.TrimSpace(respBody), []byte("<")) {
+		if looksLikeLoginHTML(respBody) || bytes.Contains(respBody, []byte("theme-default")) {
+			return nil, token, usedTokenGen, NewError(ErrAuth, "禅道 REST API 返回了 HTML 页面而非 JSON，会话可能已失效")
+		}
+		return nil, token, usedTokenGen, NewError(ErrUpstream, "禅道 REST API 返回了 HTML 页面而非 JSON")
+	}
+	return respBody, token, usedTokenGen, nil
 }
 
 // QueryParam preserves exact positional ordering for ZenTao 20.4 GET routers

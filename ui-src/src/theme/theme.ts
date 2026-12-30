@@ -60,12 +60,87 @@ function safeColorToken(raw: string | undefined, fallback: string): string {
   return fallback;
 }
 
+export function parseColorLuminance(raw?: string): number | null {
+  const v = (raw || '').trim();
+  if (!v) return null;
+
+  let r: number;
+  let g: number;
+  let b: number;
+
+  const hexMatch = /^#([0-9a-fA-F]{3,8})$/.exec(v);
+  if (hexMatch) {
+    const hex = hexMatch[1];
+    if (hex.length === 3 || hex.length === 4) {
+      r = parseInt(hex[0] + hex[0], 16);
+      g = parseInt(hex[1] + hex[1], 16);
+      b = parseInt(hex[2] + hex[2], 16);
+    } else if (hex.length === 6 || hex.length === 8) {
+      r = parseInt(hex.slice(0, 2), 16);
+      g = parseInt(hex.slice(2, 4), 16);
+      b = parseInt(hex.slice(4, 6), 16);
+    } else {
+      return null;
+    }
+  } else {
+    const rgbMatch = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*[\d.]+)?\s*\)$/i.exec(v);
+    if (!rgbMatch) return null;
+    r = Math.min(255, parseInt(rgbMatch[1], 10));
+    g = Math.min(255, parseInt(rgbMatch[2], 10));
+    b = Math.min(255, parseInt(rgbMatch[3], 10));
+  }
+
+  // Relative perceptual luminance (0 = black, 1 = white).
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+export function inferAppearanceFromTokens(tokens?: Record<string, string>): 'light' | 'dark' | null {
+  if (!tokens) return null;
+  const lum = parseColorLuminance(tokens['--color-background']) ?? parseColorLuminance(tokens['--color-card']);
+  if (lum === null) return null;
+  if (lum < 0.4) return 'dark';
+  if (lum > 0.6) return 'light';
+  return null;
+}
+
+function safeSurfaceToken(raw: string | undefined, fallback: string, expectDark: boolean): string {
+  const candidate = safeColorToken(raw, '');
+  if (!candidate) return fallback;
+  const lum = parseColorLuminance(candidate);
+  if (lum === null) return fallback;
+  if (expectDark ? lum < 0.28 : lum > 0.72) {
+    return candidate;
+  }
+  return fallback;
+}
+
+function safeBorderToken(raw: string | undefined, fallback: string, expectDark: boolean): string {
+  const candidate = safeColorToken(raw, '');
+  if (!candidate) return fallback;
+  const lum = parseColorLuminance(candidate);
+  if (lum === null) return fallback;
+  if (expectDark ? lum < 0.35 : lum > 0.65) {
+    return candidate;
+  }
+  return fallback;
+}
+
+function safePrimaryToken(raw: string | undefined, fallback: string, expectDark: boolean): string {
+  const candidate = safeColorToken(raw, '');
+  if (!candidate) return fallback;
+  const lum = parseColorLuminance(candidate);
+  if (lum === null) return fallback;
+  if (expectDark && lum < 0.2) return fallback;
+  if (!expectDark && lum > 0.85) return fallback;
+  return candidate;
+}
+
 export function buildAdminTheme(isDark: boolean, tokens?: Record<string, string>): ThemeConfig {
   const palette = isDark ? DARK_COLORS : LIGHT_COLORS;
-  const primary = safeColorToken(tokens?.['--color-primary'], palette.primary);
-  const bgLayout = isDark ? safeColorToken(tokens?.['--color-background'], palette.bgLayout) : palette.bgLayout;
-  const bgContainer = isDark ? safeColorToken(tokens?.['--color-card'], palette.bgContainer) : palette.bgContainer;
-  const borderSecondary = isDark ? safeColorToken(tokens?.['--color-border'], palette.borderSecondary) : palette.borderSecondary;
+  const primary = safePrimaryToken(tokens?.['--color-primary'], palette.primary, isDark);
+  const bgLayout = isDark ? safeSurfaceToken(tokens?.['--color-background'], palette.bgLayout, true) : palette.bgLayout;
+  const bgContainer = isDark ? safeSurfaceToken(tokens?.['--color-card'], palette.bgContainer, true) : palette.bgContainer;
+  const borderSecondary = isDark ? safeBorderToken(tokens?.['--color-border'], palette.borderSecondary, true) : palette.borderSecondary;
 
   return {
     algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,

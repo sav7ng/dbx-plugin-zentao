@@ -1,3 +1,5 @@
+import { inferAppearanceFromTokens } from '../theme/theme';
+
 export interface DBXThemePayload {
   appearance: 'light' | 'dark';
   tokens?: Record<string, string>;
@@ -44,7 +46,20 @@ export function hasExplicitHostTheme(): boolean {
   if (normalizeAppearance(window.dbxPlugin?.theme?.appearance)) return true;
   if (normalizeAppearance(document.documentElement.dataset.dbxTheme)) return true;
   if (normalizeAppearance(document.documentElement.getAttribute('data-dbx-theme') || undefined)) return true;
+  if (inferAppearanceFromTokens(window.dbxPlugin?.theme?.tokens)) return true;
   return false;
+}
+
+function readComputedHostTokens(): Record<string, string> | undefined {
+  if (typeof window === 'undefined' || typeof getComputedStyle !== 'function') return undefined;
+  const style = getComputedStyle(document.documentElement);
+  const bg = style.getPropertyValue('--color-background').trim();
+  const card = style.getPropertyValue('--color-card').trim();
+  if (!bg && !card) return undefined;
+  return {
+    ...(bg ? { '--color-background': bg } : {}),
+    ...(card ? { '--color-card': card } : {}),
+  };
 }
 
 export function readHostAppearance(
@@ -53,6 +68,7 @@ export function readHostAppearance(
   const explicitAppearance = typeof explicit === 'string' ? explicit : explicit?.appearance;
   const explicitTokens = typeof explicit === 'object' && explicit ? explicit.tokens : undefined;
   const tokens = explicitTokens || window.dbxPlugin?.theme?.tokens;
+  const inferred = inferAppearanceFromTokens(tokens) || inferAppearanceFromTokens(readComputedHostTokens());
 
   const detected =
     normalizeAppearance(explicitAppearance) ||
@@ -60,6 +76,7 @@ export function readHostAppearance(
     normalizeAppearance(document.documentElement.dataset.dbxTheme) ||
     normalizeAppearance(document.documentElement.getAttribute('data-dbx-theme') || undefined) ||
     (document.documentElement.classList.contains('dark') ? 'dark' : null) ||
+    inferred ||
     (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
       ? 'dark'
       : 'light');

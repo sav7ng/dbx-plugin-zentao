@@ -236,26 +236,46 @@ func (s *Service) GetStory(ctx context.Context, id int) (*zentao.Story, *zentao.
 	if id <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "需求 ID 无效")
 	}
-	body, err := s.client.RestRequest(ctx, http.MethodGet, fmt.Sprintf("/stories/%d", id), nil)
-	if err != nil {
-		return nil, err
-	}
-	var raw rawStory
-	if unmarshalErr := json.Unmarshal(body, &raw); unmarshalErr != nil {
-		return nil, zentao.NewErrorWithDetail(zentao.ErrUpstream, "解析需求详情失败", unmarshalErr.Error())
-	}
-	story := s.convertStory(raw)
+	var story zentao.Story
+	haveStory := false
 
-	// Best-effort enrich with action history from built-in JSON page endpoint.
-	if data, pageErr := s.client.PageGet(ctx, "story", "view", []zentao.QueryParam{{Key: "storyID", Value: intStr(id)}}); pageErr == nil {
+	body, restErr := s.client.RestRequest(ctx, http.MethodGet, fmt.Sprintf("/stories/%d", id), nil)
+	if restErr == nil {
+		var raw rawStory
+		if unmarshalErr := json.Unmarshal(body, &raw); unmarshalErr == nil && int(raw.ID) > 0 {
+			story = s.convertStory(raw)
+			haveStory = true
+		} else if unmarshalErr != nil {
+			restErr = zentao.NewErrorWithDetail(zentao.ErrUpstream, "解析需求详情失败", unmarshalErr.Error())
+		}
+	}
+
+	// Enrich from built-in JSON (and fall back to it completely when REST v1 fails or returns HTML).
+	data, pageErr := s.client.PageGet(ctx, "story", "view", []zentao.QueryParam{{Key: "storyID", Value: intStr(id)}})
+	if pageErr == nil {
 		var p struct {
 			Actions json.RawMessage `json:"actions"`
 			Users   json.RawMessage `json:"users"`
+			Story   rawStory        `json:"story"`
 		}
 		if json.Unmarshal(data, &p) == nil {
 			s.mergeUserMap(zentao.DecodeStringMap(p.Users))
+			if !haveStory && int(p.Story.ID) > 0 {
+				story = s.convertStory(p.Story)
+				haveStory = true
+			}
 			story.Actions = decodeActions(p.Actions)
 		}
+	}
+
+	if !haveStory {
+		if restErr != nil {
+			return nil, restErr
+		}
+		if pageErr != nil {
+			return nil, pageErr
+		}
+		return nil, zentao.NewError(zentao.ErrUpstream, "未能获取需求详情")
 	}
 	return &story, nil
 }

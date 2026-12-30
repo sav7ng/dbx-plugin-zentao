@@ -1134,3 +1134,137 @@ func TestCreateUpdateTaskAndBugStoryPreserveAssignee(t *testing.T) {
 		}
 	}
 }
+
+func TestGetTaskBugStoryFallbackToPageViewWhenRestReturnsHTML(t *testing.T) {
+	htmlShell := `<!DOCTYPE html><html class="theme-default" display="false" lang="zh-cn"><head><meta charset="utf-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"></head></html>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api.php/v1/") {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(htmlShell))
+			return
+		}
+		if r.URL.Path == "/index.php" {
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			switch {
+			case m == "api" && f == "getSessionID":
+				inner, _ := json.Marshal(map[string]any{"sessionName": "zentaosid", "sessionID": "sid-html-fallback", "rand": 222})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			case m == "user" && f == "login":
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "user": map[string]any{"account": "dev1"}})
+				return
+			case m == "my" && f == "todo":
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			case m == "task" && f == "view":
+				inner, _ := json.Marshal(map[string]any{
+					"users": map[string]string{"dev1": "Dev One"},
+					"task": map[string]any{
+						"id":         3021,
+						"execution":  10,
+						"name":       "Fallback Task 3021",
+						"status":     "doing",
+						"assignedTo": "dev1",
+						"consumed":   2.5,
+						"left":       3.0,
+						"efforts": []map[string]any{
+							{"id": 1, "date": "2026-12-30", "consumed": 2.5, "left": 3.0, "work": "Fix bug", "account": "dev1"},
+						},
+					},
+					"actions": []map[string]any{
+						{"id": 9, "actor": "dev1", "action": "started", "date": "2026-12-30 10:00:00"},
+					},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			case m == "bug" && f == "view":
+				inner, _ := json.Marshal(map[string]any{
+					"users": map[string]string{"qa1": "QA One"},
+					"bug": map[string]any{
+						"id":         201,
+						"product":    1,
+						"title":      "Fallback Bug 201",
+						"status":     "active",
+						"assignedTo": "qa1",
+					},
+					"actions": []map[string]any{
+						{"id": 10, "actor": "qa1", "action": "opened", "date": "2026-12-30 10:05:00"},
+					},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			case m == "story" && f == "view":
+				inner, _ := json.Marshal(map[string]any{
+					"users": map[string]string{"po1": "PO One"},
+					"story": map[string]any{
+						"id":         301,
+						"product":    1,
+						"title":      "Fallback Story 301",
+						"status":     "active",
+						"assignedTo": "po1",
+					},
+					"actions": []map[string]any{
+						{"id": 11, "actor": "po1", "action": "opened", "date": "2026-12-30 10:10:00"},
+					},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	if _, err := h.Dispatch("connection/connect", map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-html",
+			"name":            "HTML Fallback ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	taskRes, err := h.Dispatch("zentao/tasks/get", map[string]any{"connectionId": "conn-html", "id": 3021}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("zentao/tasks/get failed: %v", err)
+	}
+	taskBytes, _ := json.Marshal(taskRes)
+	for _, want := range []string{"Fallback Task 3021", "Dev One", "Fix bug", "started"} {
+		if !strings.Contains(string(taskBytes), want) {
+			t.Fatalf("task fallback missing %q in %s", want, string(taskBytes))
+		}
+	}
+
+	bugRes, err := h.Dispatch("zentao/bugs/get", map[string]any{"connectionId": "conn-html", "id": 201}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("zentao/bugs/get failed: %v", err)
+	}
+	bugBytes, _ := json.Marshal(bugRes)
+	for _, want := range []string{"Fallback Bug 201", "QA One", "opened"} {
+		if !strings.Contains(string(bugBytes), want) {
+			t.Fatalf("bug fallback missing %q in %s", want, string(bugBytes))
+		}
+	}
+
+	storyRes, err := h.Dispatch("zentao/stories/get", map[string]any{"connectionId": "conn-html", "id": 301}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("zentao/stories/get failed: %v", err)
+	}
+	storyBytes, _ := json.Marshal(storyRes)
+	for _, want := range []string{"Fallback Story 301", "PO One", "opened"} {
+		if !strings.Contains(string(storyBytes), want) {
+			t.Fatalf("story fallback missing %q in %s", want, string(storyBytes))
+		}
+	}
+}

@@ -15,21 +15,79 @@ import (
 )
 
 // EnsureToken guarantees a RESTful API v1 token is cached or exchanges
-// account/password at POST /api.php/v1/tokens.
+// account/password at POST /api.php/v1/tokens, falling back to an active
+// zentaosid page session when /api.php/v1/tokens is unavailable or returns HTML.
 func (c *Client) EnsureToken(ctx context.Context) (string, *APIError) {
+	return c.ensureToken(ctx, true)
+}
+
+func (c *Client) ensureToken(ctx context.Context, allowPageFallback bool) (string, *APIError) {
 	c.authMu.Lock()
-	defer c.authMu.Unlock()
 	if c.token != "" {
-		return c.token, nil
+		tok := c.token
+		c.authMu.Unlock()
+		return tok, nil
 	}
 	if strings.TrimSpace(c.cfg.APIToken) != "" {
 		c.token = strings.TrimSpace(c.cfg.APIToken)
 		c.tokenGen++
 		c.restOK = true
 		c.restErr = ""
-		return c.token, nil
+		tok := c.token
+		c.authMu.Unlock()
+		return tok, nil
 	}
-	return c.refreshTokenLocked(ctx)
+	_, apiErr := c.refreshTokenLocked(ctx)
+	if apiErr == nil {
+		tok := c.token
+		c.authMu.Unlock()
+		return tok, nil
+	}
+	c.authMu.Unlock()
+
+	if allowPageFallback {
+		// Try reusing an existing zentaosid cookie (ZenTao 20.4 accepts it as HTTP_TOKEN).
+		sid := extractSessionIDFromCookie(c.cfg.SessionCookie)
+		if sid == "" {
+			sid = c.currentPageSessionID()
+		}
+		if sid == "" && strings.TrimSpace(c.cfg.Username) != "" && strings.TrimSpace(c.cfg.Password) != "" {
+			if pageErr := c.EnsurePageSession(ctx); pageErr == nil {
+				sid = c.currentPageSessionID()
+			}
+		}
+		if sid != "" {
+			c.authMu.Lock()
+			c.token = sid
+			c.tokenGen++
+			c.restOK = true
+			c.restErr = ""
+			c.authMu.Unlock()
+			return sid, nil
+		}
+	}
+	return "", apiErr
+}
+
+func extractSessionIDFromCookie(cookieHeader string) string {
+	for _, part := range strings.Split(cookieHeader, ";") {
+		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
+		if len(kv) == 2 && strings.EqualFold(strings.TrimSpace(kv[0]), "zentaosid") {
+			if v := strings.TrimSpace(kv[1]); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+func (c *Client) currentPageSessionID() string {
+	c.pageMu.Lock()
+	defer c.pageMu.Unlock()
+	if !c.pageReady {
+		return ""
+	}
+	return strings.TrimSpace(c.pageSessionID)
 }
 
 func (c *Client) refreshTokenLocked(ctx context.Context) (string, *APIError) {
@@ -73,6 +131,13 @@ func (c *Client) refreshTokenLocked(ctx context.Context) (string, *APIError) {
 		msg := extractRestError(body)
 		apiErr := NewErrorWithDetail(ErrAuth, "禅道 REST API 登录失败", Redact(msg, c.cfg.Secrets()...))
 		apiErr.Status = resp.StatusCode
+		c.restOK = false
+		c.restErr = apiErr.Error()
+		return "", apiErr
+	}
+
+	if bytes.HasPrefix(bytes.TrimSpace(body), []byte("<")) {
+		apiErr := NewError(ErrUpstream, "禅道 REST Token 接口 (/api.php/v1/tokens) 返回了 HTML 页面而非 JSON，请检查地址/上下文路径或代理配置")
 		c.restOK = false
 		c.restErr = apiErr.Error()
 		return "", apiErr
@@ -141,7 +206,7 @@ func (c *Client) EnsurePageSession(ctx context.Context) *APIError {
 	// Fetch/read REST token BEFORE acquiring pageMu to preserve lock ordering.
 	restToken := ""
 	if strings.TrimSpace(c.cfg.SessionCookie) == "" {
-		if tok, err := c.EnsureToken(ctx); err == nil {
+		if tok, err := c.ensureToken(ctx, false); err == nil {
 			restToken = strings.TrimSpace(tok)
 		}
 	}

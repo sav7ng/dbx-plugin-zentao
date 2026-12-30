@@ -607,3 +607,119 @@ func TestAuthErrorsRedactSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureTokenFallsBackToPageSessionWhenTokensEndpointReturnsHTML(t *testing.T) {
+	var sawRestTokenHeader string
+	htmlShell := `<!DOCTYPE html><html class="theme-default" display="false" lang="zh-cn"><head><meta charset="utf-8"><title>ZenTao</title></head></html>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(htmlShell))
+			return
+		case r.URL.Path == "/api.php/v1/tasks/3021":
+			sawRestTokenHeader = r.Header.Get("Token")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":3021,"name":"Recovered via zentaosid"}`))
+			return
+		case r.URL.Path == "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "api" && f == "getSessionID" {
+				inner, _ := json.Marshal(map[string]any{"sessionName": "zentaosid", "sessionID": "page-sid-42", "rand": 111})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "user" && f == "login" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "user": map[string]any{"account": "dev1"}})
+				return
+			}
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	client, err := NewClient(EndpointConfig{
+		BaseURL:  srv.URL,
+		Username: "dev1",
+		Password: "pw",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, apiErr := client.RestRequest(context.Background(), http.MethodGet, "/tasks/3021", nil)
+	if apiErr != nil {
+		t.Fatalf("expected RestRequest to recover via zentaosid fallback, got %v", apiErr)
+	}
+	if sawRestTokenHeader != "page-sid-42" {
+		t.Fatalf("expected Token header page-sid-42, got %q", sawRestTokenHeader)
+	}
+	if !strings.Contains(string(body), "Recovered via zentaosid") {
+		t.Fatalf("unexpected task body: %s", string(body))
+	}
+}
+
+func TestRestRequestDetectsHTMLResponseAndRetries(t *testing.T) {
+	var tokenCalls int32
+	var taskCalls int32
+	htmlShell := `<!DOCTYPE html><html class="theme-default" display="false" lang="zh-cn"><head><meta charset="utf-8"></head></html>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.php/v1/tokens":
+			n := atomic.AddInt32(&tokenCalls, 1)
+			w.Header().Set("Content-Type", "application/json")
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"token":"stale-tok"}`))
+			} else {
+				_, _ = w.Write([]byte(`{"token":"fresh-tok"}`))
+			}
+			return
+		case "/api.php/v1/tasks/3021":
+			n := atomic.AddInt32(&taskCalls, 1)
+			if n == 1 {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write([]byte(htmlShell))
+				return
+			}
+			if r.Header.Get("Token") != "fresh-tok" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":3021,"name":"Retry OK"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	client, err := NewClient(EndpointConfig{
+		BaseURL:  srv.URL,
+		Username: "dev1",
+		Password: "pw",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, apiErr := client.RestRequest(context.Background(), http.MethodGet, "/tasks/3021", nil)
+	if apiErr != nil {
+		t.Fatalf("expected retry to succeed after HTML response, got %v", apiErr)
+	}
+	if !strings.Contains(string(body), "Retry OK") {
+		t.Fatalf("unexpected body: %s", string(body))
+	}
+	if atomic.LoadInt32(&tokenCalls) != 2 || atomic.LoadInt32(&taskCalls) != 2 {
+		t.Fatalf("expected tokenCalls=2 taskCalls=2, got %d/%d", tokenCalls, taskCalls)
+	}
+}

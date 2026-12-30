@@ -18,8 +18,11 @@ import { TasksPage } from './pages/TasksPage';
 import { buildAdminTheme } from './theme/theme';
 
 const ThemedShell: React.FC = () => {
-  const { locale, isDark, themeTokens } = useWorkbench();
-  const antdTheme = useMemo(() => buildAdminTheme(isDark, themeTokens), [isDark, themeTokens]);
+  const { locale, isDark, themeMode, themeTokens } = useWorkbench();
+  const antdTheme = useMemo(
+    () => buildAdminTheme(isDark, themeMode === 'auto' ? themeTokens : undefined),
+    [isDark, themeMode, themeTokens],
+  );
   useMemo(() => {
     dayjs.locale(locale === 'en' ? 'en' : 'zh-cn');
   }, [locale]);
