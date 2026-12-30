@@ -29,6 +29,20 @@
 - **External MCP Prefix**：`dbx_zentao__*`
 - **Publisher**：`sav7ng`
 
+## 界面预览
+
+### 浅色主题
+
+<p align="center">
+    <img src="./docs/images/preview-light.png" alt="dbx-plugin-zentao 浅色主题预览" width="100%" />
+</p>
+
+### 深色主题
+
+<p align="center">
+    <img src="./docs/images/preview-dark.png" alt="dbx-plugin-zentao 深色主题预览" width="100%" />
+</p>
+
 ## 快速开始
 
 ### 1. 安装插件
@@ -125,7 +139,7 @@ node scripts/package-target.mjs --target windows-x64
 
 [![license](https://img.shields.io/github/license/sav7ng/dbx-plugin-zentao.svg?style=flat-square)](./LICENSE)
 
-`dbx-plugin-zentao` 使用 [MIT](./LICENSE) 协议开源，请遵守开源协议。
+`dbx-plugin-zentao` 使用 [Apache-2.0](./LICENSE) 协议开源，请遵守开源协议。
 
 ## 贡献
 

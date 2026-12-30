@@ -266,7 +266,7 @@ export const AdminLayout: React.FC = () => {
                       {`v${pluginVersion}`}
                     </Typography.Text>
                     <Typography.Text style={{ fontSize: 11, color: 'var(--zt-text-tertiary)' }}>
-                      MIT
+                      Apache-2.0
                     </Typography.Text>
                   </Flex>
                   <button
