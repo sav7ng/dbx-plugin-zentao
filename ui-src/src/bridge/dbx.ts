@@ -5,6 +5,13 @@ export interface DBXThemePayload {
   tokens?: Record<string, string>;
 }
 
+export interface OwnedConnectionSummary {
+  id: string;
+  name: string;
+  connected: boolean;
+  providerId?: string;
+}
+
 interface DBXStorage {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<void>;
@@ -22,6 +29,15 @@ interface DBXPluginAPI {
   clipboard?: { writeText?: (text: string) => Promise<void> };
   onContext?: (fn: (ctx: Record<string, unknown>) => void) => () => void;
   onEvent?: (fn: (event: unknown) => void) => () => void;
+  listConnections?: (options?: { scoped?: boolean; all?: boolean }) => Promise<unknown>;
+  connections?: {
+    list?: (options?: { scoped?: boolean; all?: boolean }) => Promise<unknown>;
+  };
+  reopenConnection?: (connectionId: string) => Promise<unknown>;
+  setTitle?: (title: string | null) => Promise<void>;
+  workbench?: {
+    setTitle?: (title: string | null) => Promise<void>;
+  };
   invoke: <T = unknown>(method: string, params?: Record<string, unknown>, opts?: { timeoutMs?: number }) => Promise<T>;
 }
 
@@ -115,6 +131,60 @@ export async function invokeRPC<T = unknown>(
     throw new Error('DBX Host bridge (window.dbxPlugin) is not available.');
   }
   return bridge.invoke<T>(method, params, { timeoutMs });
+}
+
+export async function listOwnedConnections(): Promise<OwnedConnectionSummary[]> {
+  try {
+    const bridge = getBridge();
+    if (!bridge) return [];
+    const raw = bridge.listConnections
+      ? await bridge.listConnections({ scoped: true })
+      : bridge.connections?.list
+        ? await bridge.connections.list({ scoped: true })
+        : [];
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: OwnedConnectionSummary[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const id = String(rec.id || '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      out.push({
+        id,
+        name: String(rec.name || id).trim() || id,
+        connected: Boolean(rec.connected ?? rec.isConnected),
+        providerId: rec.providerId ? String(rec.providerId) : undefined,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function reopenOwnedConnection(connectionId: string): Promise<void> {
+  const bridge = getBridge();
+  if (!bridge?.reopenConnection) {
+    throw new Error('DBX Host connection reconnect API is unavailable.');
+  }
+  await bridge.reopenConnection(connectionId);
+}
+
+export async function setWorkbenchTitle(title: string | null): Promise<void> {
+  try {
+    const bridge = getBridge();
+    if (bridge?.setTitle) {
+      await bridge.setTitle(title);
+      return;
+    }
+    if (bridge?.workbench?.setTitle) {
+      await bridge.workbench.setTitle(title);
+    }
+  } catch {
+    // Ignore unsupported host title updates gracefully.
+  }
 }
 
 export async function storageGet<T = string>(key: string): Promise<T | null> {

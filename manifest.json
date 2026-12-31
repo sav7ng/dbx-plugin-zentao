@@ -4,7 +4,7 @@
   "id": "io.github.sav7ng.zentao",
   "name": "ZenTao",
   "icon": "assets/plugin.svg",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "publisher": "sav7ng",
   "description": "ZenTao Open Source 20.4+ console and MCP bridge inside DBX: My Dashboard, Todos, Products, Stories, Projects, Executions, Tasks with workhour logging, and Bugs.",
   "source": "https://github.com/sav7ng/dbx-plugin-zentao",
@@ -192,6 +192,38 @@
       }
     },
     {
+      "type": "command",
+      "id": "io.github.sav7ng.zentao.open",
+      "label": "ZenTao",
+      "description": "Open the ZenTao Console workbench.",
+      "icon": "assets/plugin.svg",
+      "action": {
+        "type": "open-workbench",
+        "workbench": "io.github.sav7ng.zentao.workbench",
+        "presentation": "tab",
+        "context": { "source": "shortcut" }
+      }
+    },
+    {
+      "type": "menus",
+      "id": "io.github.sav7ng.zentao.menus",
+      "items": [
+        {
+          "location": "appToolbar",
+          "command": "io.github.sav7ng.zentao.open",
+          "group": "navigation",
+          "order": 100,
+          "default_visible": true
+        },
+        {
+          "location": "commandPalette",
+          "command": "io.github.sav7ng.zentao.open",
+          "group": "navigation",
+          "order": 100
+        }
+      ]
+    },
+    {
       "type": "mcp",
       "id": "io.github.sav7ng.zentao.mcp",
       "description": "Expose ZenTao 20.4+ main workflow and My Dashboard operations to built-in and external MCP clients.",
@@ -327,6 +359,10 @@
         "io.github.sav7ng.zentao.workbench": {
           "label": "禅道控制台",
           "description": "管理我的地盘、待办、产品与需求、项目与执行、任务与工时及 Bug。"
+        },
+        "io.github.sav7ng.zentao.open": {
+          "label": "禅道（ZenTao）",
+          "description": "打开禅道控制台工作台。"
         }
       }
     }
