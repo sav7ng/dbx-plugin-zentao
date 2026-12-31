@@ -116,9 +116,10 @@
 | <a href="https://github.com/sav7ng/dbx-plugin-zentao"><img src="./assets/plugin.svg" width="32" height="32" alt="dbx-plugin-zentao" /></a> | **[dbx-plugin-zentao](https://github.com/sav7ng/dbx-plugin-zentao)**（当前项目） | ZenTao 20.4+ | 我的地盘、工作报告、消息中心、需求/项目/执行/任务工时、Bug 跟踪 | 40 | 已上架 DBX Store |
 | <a href="https://github.com/sav7ng/dbx-plugin-xxl-job"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-xxl-job/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-xxl-job" /></a> | **[dbx-plugin-xxl-job](https://github.com/sav7ng/dbx-plugin-xxl-job)** | XXL-JOB 2.3.x / 2.4.0 / 3.x | 可视化控制台、任务调度与实时日志查看、AI 发版编排 | 27 | 已上架 DBX Store |
 | <a href="https://github.com/sav7ng/dbx-plugin-jenkins"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-jenkins/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-jenkins" /></a> | **[dbx-plugin-jenkins](https://github.com/sav7ng/dbx-plugin-jenkins)** | Jenkins 2.x LTS / Weekly | Folder/Multibranch、参数化构建、Pipeline 阶段、实时增量日志、发版门禁与波次触发 | 24 | 已上架 DBX Store |
+| <a href="https://github.com/sav7ng/dbx-plugin-kubernetes"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-kubernetes/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-kubernetes" /></a> | **[dbx-plugin-kubernetes](https://github.com/sav7ng/dbx-plugin-kubernetes)** | Kubernetes 1.24+ | 集群概览、工作负载/回滚/HPA、节点驱逐与标签、Pod 分页与指标/实时日志与终端、本机端口转发、ConfigMap 增删改/TLS 预警、Quotas/RBAC/NetworkPolicy、CRD/Helm v3 只读、YAML 新建与 Diff、发版门禁 | 38 | 开源发布 |
 | 🧩 | **更多研发 / 运维插件** | — | 持续按同一视觉与 MCP 联动规范扩展 | — | Coming Soon |
 
-> **跨插件 AI 联动示例**：在 DBX AI 助手或 Claude Code / Cursor 中同时启用 `dbx-plugin-zentao`、`dbx-plugin-jenkins` 与 `dbx-plugin-xxl-job` 后，可一句话串联**「查询禅道待处理任务 → 触发 Jenkins 参数化构建并追踪 Pipeline 与实时日志 → 检查/触发对应 XXL-JOB 调度任务 → 回写禅道任务状态、工时与今日工作日报」**。
+> **跨插件 AI 联动示例**：在 DBX AI 助手或 Claude Code / Cursor 中同时启用 `dbx-plugin-zentao`、`dbx-plugin-jenkins`、`dbx-plugin-kubernetes` 与 `dbx-plugin-xxl-job` 后，可一句话串联**「查询禅道待发布任务 → 触发 Jenkins 发版流水线并等待构建终态 → 在 Kubernetes 执行集群就绪门禁与安全滚动更新 → 检查执行器健康度并启停/触发 XXL-JOB 任务、追踪实时日志 → 回写禅道任务状态、工时与今日工作日报」**。
 
 关注 [github.com/sav7ng](https://github.com/sav7ng) 获取后续同系列 DBX 插件更新。
 
