@@ -145,6 +145,10 @@ export interface Task {
   estStarted?: string;
   realStarted?: string;
   desc?: string;
+  keywords?: string;
+  mailto?: string[];
+  mode?: string;
+  progress?: number;
   openedBy?: string;
   openedDate?: string;
   assignedTo?: string;

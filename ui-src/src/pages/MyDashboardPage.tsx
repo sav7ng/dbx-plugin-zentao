@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -31,6 +31,8 @@ import {
   FileTextOutlined,
   PlayCircleOutlined,
   PlusOutlined,
+  PushpinFilled,
+  PushpinOutlined,
   RollbackOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
@@ -45,6 +47,7 @@ import { KpiCard } from '../components/KpiCard';
 import { PriorityTag, SeverityTag, StatusTag } from '../components/StatusTag';
 import { TableActionButton, TableActionGroup } from '../components/TableActionButton';
 import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
+import { TaskEditModal } from '../components/TaskEditModal';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
 import { formatStoryStage, getPriorityOptions, getTodoTypeOptions } from '../utils/zentaoEnums';
 import { useWorkbench } from '../context/WorkbenchContext';
@@ -52,16 +55,47 @@ import type { Bug, MyDashboardData, Story, Task, Todo } from '../types/zentao';
 
 type TabKey = 'todos' | 'tasks' | 'bugs' | 'stories';
 
+const AUTO_REFRESH_INTERVAL_MS = 60_000;
+const AUTO_REFRESH_STORAGE_KEY = 'zt:dashboardAutoRefresh';
+
 export const MyDashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { connectionId, locale, t, refreshTick, status, users, setPendingExecutionNav, relogin } = useWorkbench();
+  const {
+    connectionId,
+    locale,
+    t,
+    refreshTick,
+    refreshUnreadMessages,
+    status,
+    users,
+    setPendingExecutionNav,
+    setPendingBugNav,
+    setPendingStoryNav,
+    relogin,
+    isPinned,
+    togglePin,
+  } = useWorkbench();
   const [activeTab, setActiveTab] = useState<TabKey>('tasks');
   const [loading, setLoading] = useState(false);
+  const [bgRefreshing, setBgRefreshing] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState<boolean>(() => {
+    try {
+      const v = window.localStorage.getItem(AUTO_REFRESH_STORAGE_KEY);
+      return v === null ? true : v === 'true';
+    } catch {
+      return true;
+    }
+  });
   const [relogging, setRelogging] = useState(false);
   const [error, setError] = useState('');
   const [data, setData] = useState<MyDashboardData | null>(null);
+  const inFlightRef = useRef(false);
+  const reqSeqRef = useRef(0);
+  const lastUpdatedRef = useRef<number>(0);
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
   const [activeTaskAction, setActiveTaskAction] = useState<string | undefined>(undefined);
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
   const [todoModalOpen, setTodoModalOpen] = useState(false);
   const [savingTodo, setSavingTodo] = useState(false);
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
@@ -94,23 +128,95 @@ export const MyDashboardPage: React.FC = () => {
       }));
   }, [status?.profile, users, data?.assignedTasks]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
     if (!connectionId) return;
-    setLoading(true);
-    setError('');
-    try {
-      const res = await invokeRPC<MyDashboardData>('zentao/my/dashboard', { connectionId });
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
+    const silent = Boolean(opts?.silent);
+    if (silent && inFlightRef.current) return;
+
+    const seq = ++reqSeqRef.current;
+    inFlightRef.current = true;
+    if (silent) {
+      setBgRefreshing(true);
+    } else {
+      setLoading(true);
+      setError('');
     }
-  }, [connectionId]);
+    try {
+      const [res] = await Promise.all([
+        invokeRPC<MyDashboardData>('zentao/my/dashboard', { connectionId }),
+        silent ? refreshUnreadMessages().catch(() => {}) : Promise.resolve(),
+      ]);
+      if (seq !== reqSeqRef.current) return;
+      setData(res);
+      if (silent) setError('');
+      const now = Date.now();
+      lastUpdatedRef.current = now;
+      setLastUpdatedAt(now);
+    } catch (err) {
+      if (seq !== reqSeqRef.current) return;
+      if (!silent) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (seq === reqSeqRef.current) {
+        inFlightRef.current = false;
+      }
+      if (silent) {
+        setBgRefreshing(false);
+      } else {
+        setLoading(false);
+      }
+    }
+  }, [connectionId, refreshUnreadMessages]);
 
   useEffect(() => {
     void load();
+    return () => {
+      reqSeqRef.current += 1;
+      inFlightRef.current = false;
+    };
   }, [load, refreshTick]);
+
+  useEffect(() => {
+    if (!connectionId || !autoRefresh) return;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      void load({ silent: true });
+    };
+    const timer = window.setInterval(tick, AUTO_REFRESH_INTERVAL_MS);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        const elapsed = Date.now() - lastUpdatedRef.current;
+        if (elapsed >= AUTO_REFRESH_INTERVAL_MS) {
+          void load({ silent: true });
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [connectionId, autoRefresh, load]);
+
+  const toggleAutoRefresh = useCallback(() => {
+    setAutoRefresh((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(AUTO_REFRESH_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      message.info(
+        next
+          ? (locale === 'en' ? 'Background auto-refresh enabled (60s)' : '已开启 60s 后台自动刷新')
+          : (locale === 'en' ? 'Background auto-refresh paused' : '已暂停后台自动刷新'),
+      );
+      return next;
+    });
+  }, [locale]);
 
   const openCreateTodo = () => {
     setEditingTodo(null);
@@ -218,6 +324,10 @@ export const MyDashboardPage: React.FC = () => {
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <DashboardGreetingBanner
         data={data}
+        autoRefresh={autoRefresh}
+        onToggleAutoRefresh={toggleAutoRefresh}
+        refreshing={bgRefreshing}
+        lastUpdatedAt={lastUpdatedAt}
         extra={
           <Space size={8} wrap>
             <DailyReportAction data={data} />
@@ -361,6 +471,7 @@ export const MyDashboardPage: React.FC = () => {
             loading={loading}
             size="middle"
             dataSource={data?.todos || []}
+            scroll={{ x: 760 }}
             pagination={{ pageSize: 15, showSizeChanger: true }}
             columns={[
               { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
@@ -371,6 +482,7 @@ export const MyDashboardPage: React.FC = () => {
               {
                 title: t.actions,
                 width: 176,
+                fixed: 'right',
                 render: (_, row) => (
                   <TableActionGroup>
                     {row.status === 'wait' && (
@@ -422,6 +534,7 @@ export const MyDashboardPage: React.FC = () => {
             loading={loading}
             size="middle"
             dataSource={data?.assignedTasks || []}
+            scroll={{ x: 980 }}
             pagination={{ pageSize: 15 }}
             rowClassName={(row) => (isDueToday(row.deadline, row.status, today) ? 'zt-row-due-today' : '')}
             columns={[
@@ -460,49 +573,80 @@ export const MyDashboardPage: React.FC = () => {
               },
               {
                 title: t.actions,
-                width: 136,
-                render: (_, row) => (
-                  <TableActionGroup>
-                    {row.status === 'wait' && (
+                width: 204,
+                fixed: 'right',
+                render: (_, row) => {
+                  const taskPinned = isPinned('task', row.id);
+                  return (
+                    <TableActionGroup>
                       <TableActionButton
-                        icon={<PlayCircleOutlined />}
-                        tooltip={t.start}
+                        icon={<EditOutlined />}
+                        tooltip={t.edit}
                         tone="primary"
-                        onClick={() => openTaskDrawer(row.id, 'start')}
+                        onClick={() => setEditingTaskId(row.id)}
                       />
-                    )}
-                    {['wait', 'doing', 'pause'].includes(row.status) && (
                       <TableActionButton
-                        icon={<CheckCircleOutlined />}
-                        tooltip={t.finish}
-                        tone="success"
-                        onClick={() => openTaskDrawer(row.id, 'finish')}
-                      />
-                    )}
-                    {row.status === 'done' && (
-                      <TableActionButton
-                        icon={<CloseCircleOutlined />}
-                        tooltip={t.close}
-                        tone="warning"
-                        onClick={() => openTaskDrawer(row.id, 'close')}
-                      />
-                    )}
-                    <TableActionButton
-                      icon={<ExportOutlined />}
-                      tooltip={locale === 'en' ? 'Open in Tasks' : '前往任务管理'}
-                      onClick={() => {
-                        if (row.execution) {
-                          setPendingExecutionNav({
-                            projectId: row.project || 0,
-                            executionId: row.execution,
-                            taskId: row.id,
+                        icon={taskPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                        tooltip={taskPinned ? t.unpinFromSidebar : t.pinToSidebar}
+                        tone={taskPinned ? 'warning' : 'default'}
+                        onClick={() => {
+                          const nowPinned = togglePin({
+                            kind: 'task',
+                            key: row.id,
+                            label: row.name,
+                            meta: {
+                              projectId: row.project || undefined,
+                              executionId: row.execution || undefined,
+                            },
                           });
-                        }
-                        navigate('/tasks');
-                      }}
-                    />
-                  </TableActionGroup>
-                ),
+                          message.success(
+                            nowPinned
+                              ? (locale === 'en' ? 'Pinned task to sidebar' : '已将任务置顶到侧栏')
+                              : (locale === 'en' ? 'Unpinned task' : '已取消置顶'),
+                          );
+                        }}
+                      />
+                      {row.status === 'wait' && (
+                        <TableActionButton
+                          icon={<PlayCircleOutlined />}
+                          tooltip={t.start}
+                          tone="primary"
+                          onClick={() => openTaskDrawer(row.id, 'start')}
+                        />
+                      )}
+                      {['wait', 'doing', 'pause'].includes(row.status) && (
+                        <TableActionButton
+                          icon={<CheckCircleOutlined />}
+                          tooltip={t.finish}
+                          tone="success"
+                          onClick={() => openTaskDrawer(row.id, 'finish')}
+                        />
+                      )}
+                      {row.status === 'done' && (
+                        <TableActionButton
+                          icon={<CloseCircleOutlined />}
+                          tooltip={t.close}
+                          tone="warning"
+                          onClick={() => openTaskDrawer(row.id, 'close')}
+                        />
+                      )}
+                      <TableActionButton
+                        icon={<ExportOutlined />}
+                        tooltip={locale === 'en' ? 'Open in Tasks' : '前往任务管理'}
+                        onClick={() => {
+                          if (row.execution) {
+                            setPendingExecutionNav({
+                              projectId: row.project || 0,
+                              executionId: row.execution,
+                              taskId: row.id,
+                            });
+                          }
+                          navigate('/tasks');
+                        }}
+                      />
+                    </TableActionGroup>
+                  );
+                },
               },
             ]}
           />
@@ -514,27 +658,69 @@ export const MyDashboardPage: React.FC = () => {
             loading={loading}
             size="middle"
             dataSource={data?.assignedBugs || []}
+            scroll={{ x: 820 }}
             pagination={{ pageSize: 15 }}
             columns={[
               { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
               { title: t.severity, dataIndex: 'severity', width: 92, sorter: (a, b) => compareNumber(a.severity, b.severity), render: (v) => <SeverityTag severity={v} /> },
               { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
-              { title: t.title, dataIndex: 'title', ellipsis: true, sorter: (a, b) => compareText(a.title, b.title) },
+              {
+                title: t.title,
+                dataIndex: 'title',
+                ellipsis: true,
+                sorter: (a, b) => compareText(a.title, b.title),
+                render: (val, row) => (
+                  <a
+                    title={val}
+                    onClick={() => {
+                      setPendingBugNav({ productId: row.product || undefined, bugId: row.id });
+                      navigate('/bugs');
+                    }}
+                  >
+                    {val}
+                  </a>
+                ),
+              },
               { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
               { title: t.deadline, dataIndex: 'deadline', width: 120, sorter: (a, b) => compareDate(a.deadline, b.deadline) },
               {
                 title: t.actions,
-                width: 100,
-                render: () => (
-                  <TableActionGroup>
-                    <TableActionButton
-                      icon={<ExportOutlined />}
-                      label={locale === 'en' ? 'Open' : '查看'}
-                      tone="primary"
-                      onClick={() => navigate('/bugs')}
-                    />
-                  </TableActionGroup>
-                ),
+                width: 136,
+                fixed: 'right',
+                render: (_, row) => {
+                  const bugPinned = isPinned('bug', row.id);
+                  return (
+                    <TableActionGroup>
+                      <TableActionButton
+                        icon={bugPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                        tooltip={bugPinned ? t.unpinFromSidebar : t.pinToSidebar}
+                        tone={bugPinned ? 'warning' : 'default'}
+                        onClick={() => {
+                          const nowPinned = togglePin({
+                            kind: 'bug',
+                            key: row.id,
+                            label: row.title,
+                            meta: { productId: row.product || undefined },
+                          });
+                          message.success(
+                            nowPinned
+                              ? (locale === 'en' ? 'Pinned bug to sidebar' : '已将 Bug 置顶到侧栏')
+                              : (locale === 'en' ? 'Unpinned bug' : '已取消置顶'),
+                          );
+                        }}
+                      />
+                      <TableActionButton
+                        icon={<ExportOutlined />}
+                        label={locale === 'en' ? 'Open' : '查看'}
+                        tone="primary"
+                        onClick={() => {
+                          setPendingBugNav({ productId: row.product || undefined, bugId: row.id });
+                          navigate('/bugs');
+                        }}
+                      />
+                    </TableActionGroup>
+                  );
+                },
               },
             ]}
           />
@@ -546,11 +732,28 @@ export const MyDashboardPage: React.FC = () => {
             loading={loading}
             size="middle"
             dataSource={data?.assignedStories || []}
+            scroll={{ x: 800 }}
             pagination={{ pageSize: 15 }}
             columns={[
               { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
               { title: t.priority, dataIndex: 'pri', width: 84, sorter: (a, b) => compareNumber(a.pri, b.pri), render: (v) => <PriorityTag pri={v} /> },
-              { title: t.title, dataIndex: 'title', ellipsis: true, sorter: (a, b) => compareText(a.title, b.title) },
+              {
+                title: t.title,
+                dataIndex: 'title',
+                ellipsis: true,
+                sorter: (a, b) => compareText(a.title, b.title),
+                render: (val, row) => (
+                  <a
+                    title={val}
+                    onClick={() => {
+                      setPendingStoryNav({ productId: row.product || undefined, storyId: row.id });
+                      navigate('/stories');
+                    }}
+                  >
+                    {val}
+                  </a>
+                ),
+              },
               { title: t.status, dataIndex: 'status', width: 108, sorter: (a, b) => compareText(a.status, b.status), render: (v) => <StatusTag status={v} locale={locale} /> },
               {
                 title: locale === 'en' ? 'Stage' : '阶段',
@@ -562,17 +765,42 @@ export const MyDashboardPage: React.FC = () => {
               { title: t.estimate, dataIndex: 'estimate', width: 96, sorter: (a, b) => compareNumber(a.estimate, b.estimate) },
               {
                 title: t.actions,
-                width: 100,
-                render: () => (
-                  <TableActionGroup>
-                    <TableActionButton
-                      icon={<ExportOutlined />}
-                      label={locale === 'en' ? 'Open' : '查看'}
-                      tone="primary"
-                      onClick={() => navigate('/stories')}
-                    />
-                  </TableActionGroup>
-                ),
+                width: 136,
+                fixed: 'right',
+                render: (_, row) => {
+                  const storyPinned = isPinned('story', row.id);
+                  return (
+                    <TableActionGroup>
+                      <TableActionButton
+                        icon={storyPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                        tooltip={storyPinned ? t.unpinFromSidebar : t.pinToSidebar}
+                        tone={storyPinned ? 'warning' : 'default'}
+                        onClick={() => {
+                          const nowPinned = togglePin({
+                            kind: 'story',
+                            key: row.id,
+                            label: row.title,
+                            meta: { productId: row.product || undefined },
+                          });
+                          message.success(
+                            nowPinned
+                              ? (locale === 'en' ? 'Pinned story to sidebar' : '已将需求置顶到侧栏')
+                              : (locale === 'en' ? 'Unpinned story' : '已取消置顶'),
+                          );
+                        }}
+                      />
+                      <TableActionButton
+                        icon={<ExportOutlined />}
+                        label={locale === 'en' ? 'Open' : '查看'}
+                        tone="primary"
+                        onClick={() => {
+                          setPendingStoryNav({ productId: row.product || undefined, storyId: row.id });
+                          navigate('/stories');
+                        }}
+                      />
+                    </TableActionGroup>
+                  );
+                },
               },
             ]}
           />
@@ -600,6 +828,13 @@ export const MyDashboardPage: React.FC = () => {
           setActiveTaskAction(undefined);
           navigate('/tasks');
         }}
+      />
+
+      <TaskEditModal
+        taskId={editingTaskId}
+        assigneeOptions={assigneeOptions}
+        onClose={() => setEditingTaskId(null)}
+        onSaved={() => void load()}
       />
 
       <Modal

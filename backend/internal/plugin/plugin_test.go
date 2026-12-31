@@ -8,7 +8,10 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/sav7ng/dbx-plugin-zentao/backend/internal/zentao"
 )
 
 func TestConnectionLifecycleAndRestOnlyDegradation(t *testing.T) {
@@ -1337,5 +1340,274 @@ func TestFetchImageRPC(t *testing.T) {
 	}
 	if out.ContentType != "image/png" || !strings.HasPrefix(out.DataURL, "data:image/png;base64,") {
 		t.Fatalf("unexpected image RPC response: %+v", out)
+	}
+}
+
+func TestUpdateTaskDualChannelAndFieldPreservation(t *testing.T) {
+	var (
+		mu             sync.Mutex
+		restReturnHTML bool
+		restPutCount   int
+		lastEditForm   url.Values
+		editPostCount  int
+		taskRespMode   string // "comma" or "array"
+	)
+	taskRespMode = "comma"
+	origDesc := `<p>Keep me <img src="{123.png}" /></p>`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		htmlMode := restReturnHTML
+		mode := taskRespMode
+		mu.Unlock()
+
+		switch {
+		case r.URL.Path == "/api.php/v1/tokens":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"token":"tok-task-edit"}`))
+			return
+		case r.URL.Path == "/api.php/v1/user":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"profile":{"id":1,"account":"dev1","realname":"Dev One"}}`))
+			return
+		case r.URL.Path == "/api.php/v1/tasks/700" && r.Method == http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":700,"execution":42,"name":"Initial Task","type":"devel","status":"doing","pri":2,"estimate":5,"consumed":2,"left":3,"estStarted":"2026-12-01","deadline":"0000-00-00","desc":""}`))
+			return
+		case r.URL.Path == "/api.php/v1/tasks/700" && r.Method == http.MethodPut:
+			mu.Lock()
+			restPutCount++
+			mu.Unlock()
+			if htmlMode {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write([]byte(`<!DOCTYPE html><html><body>not json</body></html>`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":700,"name":"Initial Task"}`))
+			return
+		case r.URL.Path == "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "api" && f == "getSessionID" {
+				inner, _ := json.Marshal(map[string]any{"sessionName": "zentaosid", "sessionID": "sid-edit", "rand": 1})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "user" && f == "login" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success"})
+				return
+			}
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev1"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "task" && f == "view" {
+				var mailto any = ",alice,bob,"
+				if mode == "array" {
+					mailto = []string{"carol", "dave"}
+				}
+				inner, _ := json.Marshal(map[string]any{
+					"task": map[string]any{
+						"id":         700,
+						"execution":  42,
+						"module":     5,
+						"story":      9,
+						"name":       "Initial Task",
+						"type":       "devel",
+						"status":     "doing",
+						"pri":        2,
+						"estimate":   5,
+						"consumed":   2,
+						"left":       3,
+						"estStarted": "2026-12-01",
+						"deadline":   "2026-12-30",
+						"desc":       origDesc,
+						"keywords":   "backend,api",
+						"mailto":     mailto,
+						"mode":       "linear",
+						"assignedTo": "dev1",
+					},
+					"users":   map[string]string{"dev1": "Dev One", "alice": "Alice"},
+					"actions": []any{},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "task" && f == "edit" && r.Method == http.MethodGet {
+				inner, _ := json.Marshal(map[string]any{
+					"task": map[string]any{
+						"id":         700,
+						"execution":  42,
+						"module":     5,
+						"story":      9,
+						"name":       "Initial Task",
+						"type":       "devel",
+						"status":     "doing",
+						"pri":        2,
+						"estimate":   5,
+						"consumed":   2,
+						"left":       3,
+						"estStarted": "2026-12-01",
+						"deadline":   "0000-00-00",
+						"desc":       origDesc,
+						"keywords":   "backend,api",
+						"mailto":     ",alice,bob,",
+						"mode":       "linear",
+						"assignedTo": "dev1",
+					},
+					"users": map[string]string{"dev1": "Dev One", "alice": "Alice"},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "task" && f == "edit" && r.Method == http.MethodPost {
+				_ = r.ParseForm()
+				mu.Lock()
+				editPostCount++
+				lastEditForm = r.PostForm
+				mu.Unlock()
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	h := NewHandler()
+	if _, err := h.Dispatch("connection/connect", map[string]any{
+		"connection": map[string]any{
+			"id":              "conn-edit",
+			"name":            "Edit ZenTao",
+			"host":            u.Hostname(),
+			"port":            float64(port),
+			"username":        "dev1",
+			"password":        "pw",
+			"external_config": map[string]any{"scheme": "http", "context_path": "/"},
+		},
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("connect failed: %v", err)
+	}
+
+	// 1. GetTask enriches keywords, mailto (comma string), mode, desc, deadline, and computes progress.
+	rawTaskRes, err := h.Dispatch("zentao/tasks/get", map[string]any{"connectionId": "conn-edit", "id": 700}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("get task failed: %v", err)
+	}
+	taskJSON, _ := json.Marshal(rawTaskRes)
+	var taskObj zentao.Task
+	if unmarshalErr := json.Unmarshal(taskJSON, &taskObj); unmarshalErr != nil {
+		t.Fatal(unmarshalErr)
+	}
+	if taskObj.Keywords != "backend,api" || taskObj.Mode != "linear" || taskObj.Desc != origDesc || taskObj.Deadline != "2026-12-30" {
+		t.Fatalf("unexpected enriched task: %+v", taskObj)
+	}
+	if len(taskObj.Mailto) != 2 || taskObj.Mailto[0] != "alice" || taskObj.Mailto[1] != "bob" {
+		t.Fatalf("unexpected mailto parsed from comma string: %+v", taskObj.Mailto)
+	}
+	if taskObj.Progress < 39.9 || taskObj.Progress > 40.1 {
+		t.Fatalf("expected computed progress ~40, got %v", taskObj.Progress)
+	}
+
+	// 1b. Mailto parsed from JSON array.
+	mu.Lock()
+	taskRespMode = "array"
+	mu.Unlock()
+	rawTaskRes2, err := h.Dispatch("zentao/tasks/get", map[string]any{"connectionId": "conn-edit", "id": 700}, func(string, any) {})
+	if err != nil {
+		t.Fatalf("get task (array mailto) failed: %v", err)
+	}
+	taskJSON2, _ := json.Marshal(rawTaskRes2)
+	var taskObj2 zentao.Task
+	_ = json.Unmarshal(taskJSON2, &taskObj2)
+	if len(taskObj2.Mailto) != 2 || taskObj2.Mailto[0] != "carol" || taskObj2.Mailto[1] != "dave" {
+		t.Fatalf("unexpected mailto parsed from array: %+v", taskObj2.Mailto)
+	}
+
+	// 2. Extended field update calls POST m=task&f=edit and preserves untouched desc, consumed, execution, name.
+	if _, err := h.Dispatch("zentao/tasks/update", map[string]any{
+		"connectionId": "conn-edit",
+		"id":           700,
+		"status":       "done",
+		"left":         0,
+		"keywords":     "release,v1",
+		"mailto":       []string{"alice", "bob"},
+		"comment":      "done editing",
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("extended update task failed: %v", err)
+	}
+	mu.Lock()
+	form := lastEditForm
+	mu.Unlock()
+	if form.Get("status") != "done" ||
+		form.Get("left") != "0" ||
+		form.Get("keywords") != "release,v1" ||
+		form.Get("comment") != "done editing" ||
+		form.Get("desc") != origDesc ||
+		form.Get("consumed") != "2" ||
+		form.Get("execution") != "42" ||
+		form.Get("name") != "Initial Task" ||
+		form.Get("deadline") != "" {
+		t.Fatalf("unexpected task/edit form: %+v", form)
+	}
+	mailtoVals := form["mailto[]"]
+	if len(mailtoVals) != 2 || mailtoVals[0] != "alice" || mailtoVals[1] != "bob" {
+		t.Fatalf("unexpected mailto[] form values: %+v", mailtoVals)
+	}
+
+	// 3. Explicit clear for mailto and keywords.
+	if _, err := h.Dispatch("zentao/tasks/update", map[string]any{
+		"connectionId": "conn-edit",
+		"id":           700,
+		"keywords":     "",
+		"mailto":       []string{},
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("clear fields update failed: %v", err)
+	}
+	mu.Lock()
+	form = lastEditForm
+	mu.Unlock()
+	if form.Get("keywords") != "" || form.Get("mailto") != "" || len(form["mailto[]"]) != 0 {
+		t.Fatalf("expected cleared keywords/mailto, got: %+v", form)
+	}
+
+	// 4. REST returning HTML automatically falls back to POST m=task&f=edit.
+	mu.Lock()
+	restReturnHTML = true
+	prevPosts := editPostCount
+	mu.Unlock()
+	if _, err := h.Dispatch("zentao/tasks/update", map[string]any{
+		"connectionId": "conn-edit",
+		"id":           700,
+		"name":         "Renamed via fallback",
+	}, func(string, any) {}); err != nil {
+		t.Fatalf("REST HTML fallback update failed: %v", err)
+	}
+	mu.Lock()
+	gotPosts := editPostCount
+	gotRestPuts := restPutCount
+	form = lastEditForm
+	mu.Unlock()
+	if gotRestPuts < 1 || gotPosts != prevPosts+1 || form.Get("name") != "Renamed via fallback" {
+		t.Fatalf("expected fallback page edit post, restPuts=%d prev=%d got=%d form=%+v", gotRestPuts, prevPosts, gotPosts, form)
+	}
+
+	// 5. Validation errors.
+	badPayloads := []map[string]any{
+		{"connectionId": "conn-edit", "id": 700},
+		{"connectionId": "conn-edit", "id": 700, "left": -1},
+		{"connectionId": "conn-edit", "id": 700, "estimate": -0.5},
+		{"connectionId": "conn-edit", "id": 700, "status": "unknown"},
+		{"connectionId": "conn-edit", "id": 700, "pri": 5},
+	}
+	for i, bp := range badPayloads {
+		if _, err := h.Dispatch("zentao/tasks/update", bp, func(string, any) {}); err == nil {
+			t.Fatalf("expected validation error for bad payload #%d: %+v", i, bp)
+		}
 	}
 }

@@ -16,6 +16,10 @@ import { formatUserRole } from '../utils/zentaoEnums';
 interface DashboardGreetingBannerProps {
   data: MyDashboardData | null;
   extra?: React.ReactNode;
+  autoRefresh?: boolean;
+  onToggleAutoRefresh?: () => void;
+  refreshing?: boolean;
+  lastUpdatedAt?: number | null;
 }
 
 interface GreetingSlot {
@@ -241,11 +245,28 @@ function isValidDateString(v?: string): boolean {
   return Boolean(v && /^\d{4}-\d{2}-\d{2}/.test(v) && !v.startsWith('0000'));
 }
 
-export const DashboardGreetingBanner: React.FC<DashboardGreetingBannerProps> = ({ data, extra }) => {
+export const DashboardGreetingBanner: React.FC<DashboardGreetingBannerProps> = ({
+  data,
+  extra,
+  autoRefresh = true,
+  onToggleAutoRefresh,
+  refreshing = false,
+  lastUpdatedAt,
+}) => {
   const { locale, status } = useWorkbench();
   const isEn = locale === 'en';
   const [now, setNow] = useState(() => new Date());
   const [tipOffset, setTipOffset] = useState(0);
+
+  const lastUpdatedText = useMemo(() => {
+    if (!lastUpdatedAt) return '';
+    const d = new Date(lastUpdatedAt);
+    if (Number.isNaN(d.getTime())) return '';
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const ss = String(d.getSeconds()).padStart(2, '0');
+    return `${hh}:${mm}:${ss}`;
+  }, [lastUpdatedAt]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -314,6 +335,30 @@ export const DashboardGreetingBanner: React.FC<DashboardGreetingBannerProps> = (
               <Typography.Text className="mono-text" style={{ fontSize: 12, color: 'var(--zt-text-tertiary)' }}>
                 @{profile.account}{profile.role ? ` · ${formatUserRole(profile.role, locale)}` : ''}
               </Typography.Text>
+            )}
+            {onToggleAutoRefresh && (
+              <Tooltip
+                title={
+                  autoRefresh
+                    ? (isEn ? 'Auto-refresh every 60s in background. Click to pause.' : '每 60 秒后台静默刷新，点击暂停')
+                    : (isEn ? 'Auto-refresh paused. Click to resume (60s).' : '后台自动刷新已暂停，点击开启（60s）')
+                }
+              >
+                <button
+                  type="button"
+                  onClick={onToggleAutoRefresh}
+                  aria-pressed={autoRefresh}
+                  className={`zt-auto-refresh-pill ${autoRefresh ? 'zt-auto-refresh-pill--active' : 'zt-auto-refresh-pill--paused'}`}
+                >
+                  <SyncOutlined spin={Boolean(refreshing)} style={{ fontSize: 11 }} />
+                  <span className="tabular-nums">
+                    {autoRefresh
+                      ? (isEn ? 'Auto 60s' : '60s 自动刷新')
+                      : (isEn ? 'Auto off' : '自动刷新已暂停')}
+                    {lastUpdatedText ? ` · ${lastUpdatedText}` : ''}
+                  </span>
+                </button>
+              </Tooltip>
             )}
           </Flex>
 

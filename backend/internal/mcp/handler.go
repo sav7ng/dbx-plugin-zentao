@@ -311,11 +311,17 @@ func dispatchTool(ctx context.Context, svc *service.Service, tool string, args m
 			ID:         argInt(args, "id"),
 			Name:       argStr(args, "name"),
 			Type:       argStr(args, "type"),
-			AssignedTo: argStr(args, "assignedTo"),
+			Status:     argStr(args, "status"),
+			AssignedTo: argStrPtr(args, "assignedTo"),
 			Pri:        argInt(args, "pri"),
-			Estimate:   argFloat(args, "estimate"),
-			EstStarted: argStr(args, "estStarted"),
-			Deadline:   argStr(args, "deadline"),
+			Estimate:   argFloatPtr(args, "estimate"),
+			Left:       argFloatPtr(args, "left"),
+			EstStarted: argStrPtr(args, "estStarted"),
+			Deadline:   argStrPtr(args, "deadline"),
+			Desc:       argStrPtr(args, "desc"),
+			Keywords:   argStrPtr(args, "keywords"),
+			Mailto:     argStrSlicePtr(args, "mailto"),
+			Comment:    argStr(args, "comment"),
 			Story:      argInt(args, "story"),
 			Module:     argInt(args, "module"),
 			FromBug:    argInt(args, "fromBug"),
@@ -544,4 +550,97 @@ func argStrSlice(m map[string]any, k string) []string {
 	default:
 		return nil
 	}
+}
+
+func argStrPtr(m map[string]any, k string) *string {
+	if m == nil {
+		return nil
+	}
+	raw, ok := m[k]
+	if !ok || raw == nil {
+		return nil
+	}
+	var s string
+	switch v := raw.(type) {
+	case string:
+		s = v
+	case json.Number:
+		s = v.String()
+	case float64:
+		s = fmt.Sprintf("%v", v)
+	default:
+		return nil
+	}
+	return &s
+}
+
+func argFloatPtr(m map[string]any, k string) *float64 {
+	if m == nil {
+		return nil
+	}
+	raw, ok := m[k]
+	if !ok || raw == nil {
+		return nil
+	}
+	var f float64
+	switch v := raw.(type) {
+	case float64:
+		f = v
+	case int:
+		f = float64(v)
+	case json.Number:
+		parsed, err := v.Float64()
+		if err != nil {
+			return nil
+		}
+		f = parsed
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return nil
+		}
+		if _, err := fmt.Sscanf(trimmed, "%f", &f); err != nil {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return &f
+}
+
+func argStrSlicePtr(m map[string]any, k string) *[]string {
+	if m == nil {
+		return nil
+	}
+	raw, ok := m[k]
+	if !ok || raw == nil {
+		return nil
+	}
+	var out []string
+	switch v := raw.(type) {
+	case []string:
+		out = make([]string, 0, len(v))
+		for _, item := range v {
+			if s := strings.TrimSpace(item); s != "" {
+				out = append(out, s)
+			}
+		}
+	case []any:
+		out = make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, strings.TrimSpace(s))
+			}
+		}
+	case string:
+		out = make([]string, 0)
+		for _, part := range strings.Split(v, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				out = append(out, s)
+			}
+		}
+	default:
+		return nil
+	}
+	return &out
 }

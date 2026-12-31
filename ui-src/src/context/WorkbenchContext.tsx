@@ -1,10 +1,30 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { hasExplicitHostTheme, invokeRPC, readHostAppearance, storageGet, storageSet, waitForHost } from '../bridge/dbx';
 import { getMessages, normalizeLocale } from '../i18n/messages';
 import type { LocaleKey, Messages } from '../i18n/messages';
 import type { ChannelStatus, MessageUnreadCount, Product, Project, UserSummary } from '../types/zentao';
+import {
+  isItemPinned,
+  normalizePinnedItems,
+  PINNED_STORAGE_KEY,
+  removePinnedItem,
+  togglePinnedItem,
+  type PinnedItem,
+  type PinnedItemKind,
+  type PinnedItemMeta,
+} from '../utils/pinnedItems';
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
+
+export interface PendingBugNav {
+  productId?: number;
+  bugId: number;
+}
+
+export interface PendingStoryNav {
+  productId?: number;
+  storyId: number;
+}
 
 interface WorkbenchContextValue {
   ready: boolean;
@@ -30,6 +50,20 @@ interface WorkbenchContextValue {
   relogin: () => Promise<void>;
   pendingExecutionNav: { projectId: number; executionId: number; taskId?: number } | null;
   setPendingExecutionNav: (nav: { projectId: number; executionId: number; taskId?: number } | null) => void;
+  pendingBugNav: PendingBugNav | null;
+  setPendingBugNav: (nav: PendingBugNav | null) => void;
+  pendingStoryNav: PendingStoryNav | null;
+  setPendingStoryNav: (nav: PendingStoryNav | null) => void;
+  globalTaskDetailId: number | null;
+  openGlobalTaskDetail: (taskId: number) => void;
+  closeGlobalTaskDetail: () => void;
+  globalTaskEditId: number | null;
+  openGlobalTaskEdit: (taskId: number) => void;
+  closeGlobalTaskEdit: () => void;
+  pinnedItems: PinnedItem[];
+  isPinned: (kind: PinnedItemKind, key: string | number) => boolean;
+  togglePin: (item: { kind: PinnedItemKind; key: string | number; label: string; meta?: PinnedItemMeta }) => boolean;
+  unpinItem: (kind: PinnedItemKind, key: string | number) => void;
   remember: (key: string, value: unknown) => Promise<void>;
   recall: <T = unknown>(key: string) => Promise<T | null>;
 }
@@ -53,6 +87,13 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [users, setUsers] = useState<UserSummary[]>([]);
   const [unreadMessageCount, setUnreadMessageCount] = useState(0);
   const [pendingExecutionNav, setPendingExecutionNav] = useState<{ projectId: number; executionId: number; taskId?: number } | null>(null);
+  const [pendingBugNav, setPendingBugNav] = useState<PendingBugNav | null>(null);
+  const [pendingStoryNav, setPendingStoryNav] = useState<PendingStoryNav | null>(null);
+  const [globalTaskDetailId, setGlobalTaskDetailId] = useState<number | null>(null);
+  const [globalTaskEditId, setGlobalTaskEditId] = useState<number | null>(null);
+  const [pinnedItems, setPinnedItems] = useState<PinnedItem[]>([]);
+  const pinnedRef = useRef<PinnedItem[]>([]);
+  pinnedRef.current = pinnedItems;
 
   const applyHostTheme = useCallback((explicit?: string | { appearance?: string; tokens?: Record<string, string> }) => {
     const resolved = readHostAppearance(explicit);
@@ -219,6 +260,58 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return storageGet<T>(`${connectionId || 'global'}:${key}`);
   }, [connectionId]);
 
+  useEffect(() => {
+    if (!ready) return;
+    let active = true;
+    void recall(PINNED_STORAGE_KEY).then((raw) => {
+      if (!active) return;
+      const next = normalizePinnedItems(raw);
+      pinnedRef.current = next;
+      setPinnedItems(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ready, connectionId, recall]);
+
+  const isPinned = useCallback(
+    (kind: PinnedItemKind, key: string | number) => isItemPinned(pinnedItems, kind, key),
+    [pinnedItems],
+  );
+
+  const togglePin = useCallback(
+    (item: { kind: PinnedItemKind; key: string | number; label: string; meta?: PinnedItemMeta }) => {
+      const res = togglePinnedItem(pinnedRef.current, item);
+      pinnedRef.current = res.next;
+      setPinnedItems(res.next);
+      void remember(PINNED_STORAGE_KEY, res.next);
+      return res.pinned;
+    },
+    [remember],
+  );
+
+  const unpinItem = useCallback(
+    (kind: PinnedItemKind, key: string | number) => {
+      const next = removePinnedItem(pinnedRef.current, kind, key);
+      pinnedRef.current = next;
+      setPinnedItems(next);
+      void remember(PINNED_STORAGE_KEY, next);
+    },
+    [remember],
+  );
+
+  const openGlobalTaskDetail = useCallback((taskId: number) => {
+    if (taskId > 0) setGlobalTaskDetailId(taskId);
+  }, []);
+
+  const closeGlobalTaskDetail = useCallback(() => setGlobalTaskDetailId(null), []);
+
+  const openGlobalTaskEdit = useCallback((taskId: number) => {
+    if (taskId > 0) setGlobalTaskEditId(taskId);
+  }, []);
+
+  const closeGlobalTaskEdit = useCallback(() => setGlobalTaskEditId(null), []);
+
   const t = useMemo(() => getMessages(locale), [locale]);
 
   const value = useMemo<WorkbenchContextValue>(
@@ -246,6 +339,20 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       relogin,
       pendingExecutionNav,
       setPendingExecutionNav,
+      pendingBugNav,
+      setPendingBugNav,
+      pendingStoryNav,
+      setPendingStoryNav,
+      globalTaskDetailId,
+      openGlobalTaskDetail,
+      closeGlobalTaskDetail,
+      globalTaskEditId,
+      openGlobalTaskEdit,
+      closeGlobalTaskEdit,
+      pinnedItems,
+      isPinned,
+      togglePin,
+      unpinItem,
       remember,
       recall,
     }),
@@ -272,6 +379,18 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       reloadMeta,
       relogin,
       pendingExecutionNav,
+      pendingBugNav,
+      pendingStoryNav,
+      globalTaskDetailId,
+      openGlobalTaskDetail,
+      closeGlobalTaskDetail,
+      globalTaskEditId,
+      openGlobalTaskEdit,
+      closeGlobalTaskEdit,
+      pinnedItems,
+      isPinned,
+      togglePin,
+      unpinItem,
       remember,
       recall,
     ],

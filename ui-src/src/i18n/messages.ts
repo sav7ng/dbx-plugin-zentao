@@ -58,6 +58,22 @@ export interface Messages {
   confirm: string;
   review: string;
   recordWorkhour: string;
+  editTask: string;
+  basicInfo: string;
+  workhourInfo: string;
+  estStarted: string;
+  keywords: string;
+  mailto: string;
+  description: string;
+  progress: string;
+  editSource: string;
+  preview: string;
+  splitView: string;
+  pin: string;
+  pinned: string;
+  unpin: string;
+  pinToSidebar: string;
+  unpinFromSidebar: string;
 }
 
 const zhCN: Messages = {
@@ -118,6 +134,22 @@ const zhCN: Messages = {
   confirm: '确认',
   review: '评审',
   recordWorkhour: '登记工时',
+  editTask: '编辑任务',
+  basicInfo: '基本信息',
+  workhourInfo: '工时信息',
+  estStarted: '预计开始',
+  keywords: '关键词',
+  mailto: '抄送给',
+  description: '任务描述',
+  progress: '进度',
+  editSource: '编辑',
+  preview: '预览',
+  splitView: '分栏',
+  pin: '置顶',
+  pinned: '已置顶',
+  unpin: '取消置顶',
+  pinToSidebar: '置顶到侧栏',
+  unpinFromSidebar: '取消侧栏置顶',
 };
 
 const en: Messages = {
@@ -178,6 +210,22 @@ const en: Messages = {
   confirm: 'Confirm',
   review: 'Review',
   recordWorkhour: 'Log Workhour',
+  editTask: 'Edit Task',
+  basicInfo: 'Basic Info',
+  workhourInfo: 'Workhours',
+  estStarted: 'Est. Start',
+  keywords: 'Keywords',
+  mailto: 'Mailto',
+  description: 'Description',
+  progress: 'Progress',
+  editSource: 'Edit',
+  preview: 'Preview',
+  splitView: 'Split',
+  pin: 'Pin',
+  pinned: 'Pinned',
+  unpin: 'Unpin',
+  pinToSidebar: 'Pin to sidebar',
+  unpinFromSidebar: 'Unpin from sidebar',
 };
 
 export function normalizeLocale(raw?: string): LocaleKey {

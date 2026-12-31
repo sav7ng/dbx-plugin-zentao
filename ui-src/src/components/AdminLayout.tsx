@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Badge,
   Breadcrumb,
@@ -36,6 +36,9 @@ import { openExternalUrl } from '../bridge/dbx';
 import { useWorkbench, type ThemeMode } from '../context/WorkbenchContext';
 import { SPACE } from '../theme/theme';
 import { MessageBellPopover } from './MessageBellPopover';
+import { PinnedSidebarSection } from './PinnedSidebarSection';
+import { TaskDetailDrawer } from './TaskDetailDrawer';
+import { TaskEditModal } from './TaskEditModal';
 import { UserProfilePopover } from './UserProfilePopover';
 
 const { Header, Sider, Content } = Layout;
@@ -51,13 +54,36 @@ export const AdminLayout: React.FC = () => {
     locale,
     connectionName,
     status,
+    users,
     unreadMessageCount,
     isDark,
     hostAppearance,
     themeMode,
     setThemeMode,
     triggerRefresh,
+    pinnedItems,
+    setPendingExecutionNav,
+    globalTaskDetailId,
+    closeGlobalTaskDetail,
+    globalTaskEditId,
+    closeGlobalTaskEdit,
   } = useWorkbench();
+
+  const globalAssigneeOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    if (status?.profile?.account) {
+      map.set(status.profile.account, status.profile.realname || status.profile.account);
+    }
+    for (const u of users) {
+      if (u.account) map.set(u.account, u.realname || u.account);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([account, name]) => ({
+        value: account,
+        label: name && name !== account ? `${name} (${account})` : account,
+      }));
+  }, [status?.profile, users]);
 
   const themeMenuItems: MenuProps['items'] = [
     {
@@ -162,7 +188,7 @@ export const AdminLayout: React.FC = () => {
         collapsible
         collapsed={collapsed}
         onCollapse={setCollapsed}
-        width={216}
+        width={232}
         theme={isDark ? 'dark' : 'light'}
         style={{
           background: 'var(--zt-bg-sidebar, var(--zt-bg-surface))',
@@ -188,18 +214,48 @@ export const AdminLayout: React.FC = () => {
               cursor: 'pointer',
             }}
           >
-            <svg viewBox="0 0 64 64" width="28" height="28" aria-label="ZenTao" style={{ flexShrink: 0 }}>
+            <svg viewBox="0 0 64 64" width="28" height="28" fill="none" aria-label="ZenTao" data-brand-style="sav7ng-ceramic-halo" style={{ flexShrink: 0 }}>
               <defs>
-                <linearGradient id="zt-logo" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#1677ff" />
-                  <stop offset="100%" stopColor="#0ea5e9" />
+                <linearGradient id="zt-nav-halo" x1="2.6" y1="2.6" x2="61.4" y2="61.4" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#60a5fa" stopOpacity="0.95" />
+                  <stop offset="50%" stopColor="#2563eb" stopOpacity="0.85" />
+                  <stop offset="100%" stopColor="#0284c7" stopOpacity="0.82" />
                 </linearGradient>
+                <linearGradient id="zt-nav-ceramic" x1="5.6" y1="5.6" x2="58.4" y2="58.4" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="58%" stopColor="#f8fafc" />
+                  <stop offset="100%" stopColor="#eef2f6" />
+                </linearGradient>
+                <radialGradient id="zt-nav-wash" cx="49" cy="13" r="38" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.18" />
+                  <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                </radialGradient>
+                <radialGradient id="zt-nav-sheen" cx="14" cy="51" r="30" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.09" />
+                  <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                </radialGradient>
+                <linearGradient id="zt-nav-accent" x1="15" y1="15" x2="49" y2="49" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#2563eb" />
+                  <stop offset="100%" stopColor="#0284c7" />
+                </linearGradient>
+                <clipPath id="zt-nav-clip">
+                  <rect x="5.6" y="5.6" width="52.8" height="52.8" rx="13.4" />
+                </clipPath>
               </defs>
-              <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#zt-logo)" />
-              <rect x="14" y="15" width="36" height="8" rx="4" fill="#ffffff" />
-              <rect x="14" y="28" width="16" height="21" rx="4" fill="#ffffff" fillOpacity="0.88" />
-              <rect x="34" y="28" width="16" height="10" rx="4" fill="#bae6fd" />
-              <path d="M36 45.5l4 3.5 8-8" stroke="#ffffff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+              <rect x="2.6" y="2.6" width="58.8" height="58.8" rx="16.4" fill="none" stroke="url(#zt-nav-halo)" strokeWidth="1.4" />
+              <g clipPath="url(#zt-nav-clip)">
+                <rect x="5.6" y="5.6" width="52.8" height="52.8" rx="13.4" fill="url(#zt-nav-ceramic)" />
+                <rect x="5.6" y="5.6" width="52.8" height="52.8" fill="url(#zt-nav-wash)" />
+                <rect x="5.6" y="5.6" width="52.8" height="52.8" fill="url(#zt-nav-sheen)" />
+              </g>
+              <rect x="6.1" y="6.1" width="51.8" height="51.8" rx="12.9" fill="none" stroke="#cbd5e1" strokeOpacity="0.72" strokeWidth="1" />
+              <rect x="7" y="7" width="50" height="50" rx="12" fill="none" stroke="#ffffff" strokeOpacity="0.92" strokeWidth="0.9" />
+              <g transform="translate(32 32) scale(0.94) translate(-32 -32)">
+                <rect x="15" y="26.5" width="14.5" height="22" rx="3.75" fill="#38bdf8" fillOpacity="0.32" />
+                <rect x="15" y="15.5" width="34" height="7.5" rx="3.75" fill="url(#zt-nav-accent)" />
+                <rect x="33" y="26.5" width="16" height="10" rx="3.75" fill="url(#zt-nav-accent)" />
+                <path d="M35.2 43.2l3.2 3.1 7.2-7.4" stroke="url(#zt-nav-accent)" strokeWidth="3.6" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+              </g>
             </svg>
             {!collapsed && (
               <div style={{ lineHeight: 1.2, overflow: 'hidden' }}>
@@ -221,6 +277,16 @@ export const AdminLayout: React.FC = () => {
               onClick={({ key }) => navigate(key)}
               style={{ borderRight: 0, marginTop: SPACE.xs, background: 'transparent' }}
             />
+            {pinnedItems.length > 0 && (
+              <div
+                style={{
+                  marginTop: 8,
+                  borderTop: '1px solid var(--zt-border-subtle)',
+                }}
+              >
+                <PinnedSidebarSection collapsed={collapsed} onExpandSidebar={() => setCollapsed(false)} />
+              </div>
+            )}
           </div>
           <div
             style={{
@@ -394,6 +460,31 @@ export const AdminLayout: React.FC = () => {
           </div>
         </Content>
       </Layout>
+
+      <TaskDetailDrawer
+        taskId={globalTaskDetailId}
+        assigneeOptions={globalAssigneeOptions}
+        onClose={closeGlobalTaskDetail}
+        onChanged={triggerRefresh}
+        onOpenInTasks={(task) => {
+          if (task.execution) {
+            setPendingExecutionNav({
+              projectId: task.project || 0,
+              executionId: task.execution,
+              taskId: task.id,
+            });
+          }
+          closeGlobalTaskDetail();
+          navigate('/tasks');
+        }}
+      />
+
+      <TaskEditModal
+        taskId={globalTaskEditId}
+        assigneeOptions={globalAssigneeOptions}
+        onClose={closeGlobalTaskEdit}
+        onSaved={() => triggerRefresh()}
+      />
     </Layout>
   );
 };

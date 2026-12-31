@@ -296,3 +296,95 @@ func TestMCPWorkReportAndUnreadCount(t *testing.T) {
 		t.Fatalf("unexpected work report output: %s", reportText)
 	}
 }
+
+func TestMCPUpdateTaskExtendedFields(t *testing.T) {
+	var capturedForm string
+	var gotLeft, gotStatus, gotKeywords, gotDesc, gotComment string
+	var gotMailto []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.php/v1/tokens":
+			_, _ = w.Write([]byte(`{"token":"tok"}`))
+		case "/api.php/v1/user":
+			_, _ = w.Write([]byte(`{"profile":{"id":1,"account":"dev","realname":"Dev"}}`))
+		case "/index.php":
+			m := r.URL.Query().Get("m")
+			f := r.URL.Query().Get("f")
+			if m == "api" && f == "getSessionID" {
+				inner, _ := json.Marshal(map[string]any{"sessionName": "zentaosid", "sessionID": "s1", "rand": 1})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "my" && f == "todo" {
+				inner, _ := json.Marshal(map[string]any{"todos": []any{}, "account": "dev"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "user" && f == "login" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success"})
+				return
+			}
+			if m == "task" && f == "edit" && r.Method == http.MethodGet {
+				inner, _ := json.Marshal(map[string]any{
+					"task": map[string]any{
+						"id":        88,
+						"execution": 12,
+						"name":      "Task 88",
+						"type":      "devel",
+						"status":    "doing",
+						"pri":       2,
+						"estimate":  4,
+						"consumed":  2,
+						"left":      2,
+						"desc":      "<p>old</p>",
+					},
+				})
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": string(inner)})
+				return
+			}
+			if m == "task" && f == "edit" && r.Method == http.MethodPost {
+				_ = r.ParseForm()
+				capturedForm = r.PostForm.Encode()
+				gotLeft = r.FormValue("left")
+				gotStatus = r.FormValue("status")
+				gotKeywords = r.FormValue("keywords")
+				gotDesc = r.FormValue("desc")
+				gotComment = r.FormValue("comment")
+				gotMailto = r.PostForm["mailto[]"]
+				_ = json.NewEncoder(w).Encode(map[string]any{"result": "success"})
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	client, err := zentao.NewClient(zentao.EndpointConfig{
+		BaseURL:  srv.URL,
+		Username: "dev",
+		Password: "pw",
+		Timeout:  5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(client)
+	res := Call(context.Background(), svc, "update_task", map[string]any{
+		"id":       88,
+		"desc":     "<p>new desc</p>",
+		"status":   "done",
+		"left":     float64(0),
+		"keywords": "mcp,edit",
+		"mailto":   []any{"alice", "bob"},
+		"comment":  "updated via mcp",
+	})
+	if isErr, _ := res["isError"].(bool); isErr {
+		t.Fatalf("update_task MCP call failed: %+v", res)
+	}
+	if gotLeft != "0" || gotStatus != "done" || gotKeywords != "mcp,edit" || gotDesc != "<p>new desc</p>" || gotComment != "updated via mcp" {
+		t.Fatalf("unexpected task/edit form values: %s", capturedForm)
+	}
+	if len(gotMailto) != 2 || gotMailto[0] != "alice" || gotMailto[1] != "bob" {
+		t.Fatalf("unexpected mailto[]: %+v", gotMailto)
+	}
+}

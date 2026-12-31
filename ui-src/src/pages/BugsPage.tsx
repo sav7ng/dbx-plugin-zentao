@@ -19,7 +19,7 @@ import {
   Table,
   message,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { ActionHistoryList } from '../components/ActionHistoryList';
 import { CopyableId } from '../components/CopyableId';
@@ -28,6 +28,7 @@ import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { SafeHtml } from '../components/SafeHtml';
 import { PriorityTag, SeverityTag, StatusTag } from '../components/StatusTag';
+import { TableActionButton, TableActionGroup } from '../components/TableActionButton';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
 import {
   formatBugResolution,
@@ -43,7 +44,22 @@ import { useWorkbench } from '../context/WorkbenchContext';
 import type { Bug, Build, PagedResult } from '../types/zentao';
 
 export const BugsPage: React.FC = () => {
-  const { connectionId, locale, t, refreshTick, status, products, projects, users, remember, recall } = useWorkbench();
+  const {
+    connectionId,
+    locale,
+    t,
+    refreshTick,
+    status,
+    products,
+    projects,
+    users,
+    remember,
+    recall,
+    pendingBugNav,
+    setPendingBugNav,
+    isPinned,
+    togglePin,
+  } = useWorkbench();
   const currentAccount = status?.profile?.account || '';
   const assigneeInitRef = useRef(Boolean(currentAccount));
   const [productId, setProductId] = useState(0);
@@ -133,7 +149,7 @@ export const BugsPage: React.FC = () => {
       }));
   }, [status?.profile, users, result.items]);
 
-  const openDetail = async (id: number) => {
+  const openDetail = useCallback(async (id: number) => {
     try {
       const bug = await invokeRPC<Bug>('zentao/bugs/get', { connectionId, id });
       setDetail(bug);
@@ -147,7 +163,20 @@ export const BugsPage: React.FC = () => {
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     }
-  };
+  }, [connectionId, transForm, status?.profile?.account]);
+
+  useEffect(() => {
+    if (!connectionId || !pendingBugNav) return;
+    if (pendingBugNav.productId && pendingBugNav.productId > 0) {
+      setProductId(pendingBugNav.productId);
+      void remember('lastProductId', pendingBugNav.productId);
+    }
+    const targetId = pendingBugNav.bugId;
+    setPendingBugNav(null);
+    if (targetId > 0) {
+      void openDetail(targetId);
+    }
+  }, [connectionId, pendingBugNav, setPendingBugNav, remember, openDetail]);
 
   const handleCreate = async () => {
     try {
@@ -276,6 +305,7 @@ export const BugsPage: React.FC = () => {
           loading={loading}
           size="middle"
           dataSource={result.items}
+          scroll={{ x: 980 }}
           pagination={{ pageSize: 20, showSizeChanger: true }}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
@@ -304,6 +334,36 @@ export const BugsPage: React.FC = () => {
               render: (v, r) => v || r.assignedTo || '-',
             },
             { title: t.deadline, dataIndex: 'deadline', width: 118, sorter: (a, b) => compareDate(a.deadline, b.deadline) },
+            {
+              title: t.actions,
+              width: 84,
+              fixed: 'right',
+              render: (_, row) => {
+                const bugPinned = isPinned('bug', row.id);
+                return (
+                  <TableActionGroup>
+                    <TableActionButton
+                      icon={bugPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                      tooltip={bugPinned ? t.unpinFromSidebar : t.pinToSidebar}
+                      tone={bugPinned ? 'warning' : 'default'}
+                      onClick={() => {
+                        const nowPinned = togglePin({
+                          kind: 'bug',
+                          key: row.id,
+                          label: row.title,
+                          meta: { productId: row.product || productId || undefined },
+                        });
+                        message.success(
+                          nowPinned
+                            ? (locale === 'en' ? 'Pinned bug to sidebar' : '已将 Bug 置顶到侧栏')
+                            : (locale === 'en' ? 'Unpinned bug' : '已取消置顶'),
+                        );
+                      }}
+                    />
+                  </TableActionGroup>
+                );
+              },
+            },
           ]}
         />
       </Card>
@@ -336,9 +396,30 @@ export const BugsPage: React.FC = () => {
         title={detail ? `#${detail.id} ${detail.title}` : ''}
         extra={
           detail && (
-            <Popconfirm title={t.confirmDelete} onConfirm={() => void handleDelete(detail.id)}>
-              <Button danger size="small" icon={<DeleteOutlined />}>{t.delete}</Button>
-            </Popconfirm>
+            <Space size={6}>
+              <Button
+                size="small"
+                icon={isPinned('bug', detail.id) ? <PushpinFilled style={{ color: '#d97706' }} /> : <PushpinOutlined />}
+                onClick={() => {
+                  const nowPinned = togglePin({
+                    kind: 'bug',
+                    key: detail.id,
+                    label: detail.title,
+                    meta: { productId: detail.product || productId || undefined },
+                  });
+                  message.success(
+                    nowPinned
+                      ? (locale === 'en' ? 'Pinned bug to sidebar' : '已将 Bug 置顶到侧栏')
+                      : (locale === 'en' ? 'Unpinned bug' : '已取消置顶'),
+                  );
+                }}
+              >
+                {isPinned('bug', detail.id) ? t.pinned : t.pin}
+              </Button>
+              <Popconfirm title={t.confirmDelete} onConfirm={() => void handleDelete(detail.id)}>
+                <Button danger size="small" icon={<DeleteOutlined />}>{t.delete}</Button>
+              </Popconfirm>
+            </Space>
           )
         }
       >

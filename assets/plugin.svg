@@ -1,13 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="ZenTao" data-brand-style="sav7ng-ceramic-halo">
   <defs>
-    <linearGradient id="zt-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1677ff"/>
-      <stop offset="100%" stop-color="#0ea5e9"/>
+    <linearGradient id="zt-plugin-halo" x1="2.6" y1="2.6" x2="61.4" y2="61.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.95" />
+      <stop offset="50%" stop-color="#2563eb" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.82" />
     </linearGradient>
+    <linearGradient id="zt-plugin-ceramic" x1="5.6" y1="5.6" x2="58.4" y2="58.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="58%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#eef2f6" />
+    </linearGradient>
+    <radialGradient id="zt-plugin-wash" cx="49" cy="13" r="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="zt-plugin-sheen" cx="14" cy="51" r="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.09" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="zt-plugin-accent" x1="15" y1="15" x2="49" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+    <clipPath id="zt-plugin-clip">
+      <rect x="5.6" y="5.6" width="52.8" height="52.8" rx="13.4" />
+    </clipPath>
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#zt-bg)"/>
-  <rect x="14" y="15" width="36" height="8" rx="4" fill="#ffffff" fill-opacity="0.96"/>
-  <rect x="14" y="28" width="16" height="21" rx="4" fill="#ffffff" fill-opacity="0.88"/>
-  <rect x="34" y="28" width="16" height="10" rx="4" fill="#bae6fd"/>
-  <path d="M36 45.5l4 3.5 8-8" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="2.6" y="2.6" width="58.8" height="58.8" rx="16.4" fill="none" stroke="url(#zt-plugin-halo)" stroke-width="1.4" />
+  <g clip-path="url(#zt-plugin-clip)">
+    <rect x="5.6" y="5.6" width="52.8" height="52.8" rx="13.4" fill="url(#zt-plugin-ceramic)" />
+    <rect x="5.6" y="5.6" width="52.8" height="52.8" fill="url(#zt-plugin-wash)" />
+    <rect x="5.6" y="5.6" width="52.8" height="52.8" fill="url(#zt-plugin-sheen)" />
+  </g>
+  <rect x="6.1" y="6.1" width="51.8" height="51.8" rx="12.9" fill="none" stroke="#cbd5e1" stroke-opacity="0.72" stroke-width="1" />
+  <rect x="7" y="7" width="50" height="50" rx="12" fill="none" stroke="#ffffff" stroke-opacity="0.92" stroke-width="0.9" />
+  <g transform="translate(32 32) scale(0.94) translate(-32 -32)">
+    <rect x="15" y="26.5" width="14.5" height="22" rx="3.75" fill="#38bdf8" fill-opacity="0.32" />
+    <rect x="15" y="15.5" width="34" height="7.5" rx="3.75" fill="url(#zt-plugin-accent)" />
+    <rect x="33" y="26.5" width="16" height="10" rx="3.75" fill="url(#zt-plugin-accent)" />
+    <path d="M35.2 43.2l3.2 3.1 7.2-7.4" stroke="url(#zt-plugin-accent)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" fill="none" />
+  </g>
 </svg>

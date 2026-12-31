@@ -242,6 +242,79 @@ func (fb *FlexBool) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// FlexAccountList decodes ZenTao account lists (e.g. mailto) which may arrive
+// as a comma-separated string (",alice, bob,"), an array of strings, an array
+// of user objects, or empty/null values.
+type FlexAccountList []string
+
+func (fal *FlexAccountList) UnmarshalJSON(data []byte) error {
+	d := bytes.TrimSpace(data)
+	if len(d) == 0 || bytes.Equal(d, []byte("null")) || bytes.Equal(d, []byte(`""`)) || bytes.Equal(d, []byte("[]")) || bytes.Equal(d, []byte("{}")) {
+		*fal = nil
+		return nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0)
+	add := func(acc string) {
+		acc = strings.TrimSpace(acc)
+		if acc == "" || acc == "0" || seen[acc] {
+			return
+		}
+		seen[acc] = true
+		out = append(out, acc)
+	}
+	if d[0] == '"' {
+		var s string
+		if err := json.Unmarshal(d, &s); err != nil {
+			*fal = nil
+			return nil
+		}
+		for _, part := range strings.Split(s, ",") {
+			add(part)
+		}
+		if len(out) == 0 {
+			*fal = nil
+			return nil
+		}
+		*fal = out
+		return nil
+	}
+	if d[0] == '[' {
+		var rawItems []json.RawMessage
+		if err := json.Unmarshal(d, &rawItems); err != nil {
+			*fal = nil
+			return nil
+		}
+		for _, item := range rawItems {
+			it := bytes.TrimSpace(item)
+			if len(it) == 0 {
+				continue
+			}
+			if it[0] == '"' {
+				var s string
+				if json.Unmarshal(it, &s) == nil {
+					add(s)
+				}
+				continue
+			}
+			if it[0] == '{' {
+				var u FlexUser
+				if json.Unmarshal(it, &u) == nil {
+					add(u.Account)
+				}
+			}
+		}
+		if len(out) == 0 {
+			*fal = nil
+			return nil
+		}
+		*fal = out
+		return nil
+	}
+	*fal = nil
+	return nil
+}
+
 // FlexibleSlice handles ZenTao returning either a JSON array `[...]` or a
 // PHP-encoded associative map `{"1": {...}, "2": {...}}` or `null`/`""`.
 func DecodeFlexibleList[T any](raw json.RawMessage) []T {
@@ -426,6 +499,10 @@ type Task struct {
 	EstStarted   string         `json:"estStarted,omitempty"`
 	RealStarted  string         `json:"realStarted,omitempty"`
 	Desc         string         `json:"desc,omitempty"`
+	Keywords     string         `json:"keywords,omitempty"`
+	Mailto       []string       `json:"mailto,omitempty"`
+	Mode         string         `json:"mode,omitempty"`
+	Progress     float64        `json:"progress,omitempty"`
 	OpenedBy     string         `json:"openedBy,omitempty"`
 	OpenedDate   string         `json:"openedDate,omitempty"`
 	AssignedTo   string         `json:"assignedTo,omitempty"`

@@ -10,7 +10,7 @@
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/commits"><img alt="GitHub last commit" src="https://img.shields.io/github/last-commit/sav7ng/dbx-plugin-zentao.svg?style=flat-square" /></a>
 <a href="https://github.com/sav7ng/dbx-plugin-zentao/actions"><img alt="GitHub Workflow Status" src="https://img.shields.io/github/actions/workflow/status/sav7ng/dbx-plugin-zentao/ci.yml?branch=main&style=flat-square" /></a>
 <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/sav7ng/dbx-plugin-zentao.svg?style=flat-square" /></a>
-<img alt="ZenTao 20.4+" src="https://img.shields.io/badge/ZenTao-20.4%2B-1677ff?style=flat-square" />
+<img alt="ZenTao 20.4+" src="https://img.shields.io/badge/ZenTao-20.4%2B-2563eb?style=flat-square" />
 <img alt="MCP 40 Tools" src="https://img.shields.io/badge/MCP-40%20Tools-0ea5e9?style=flat-square" />
 <br />
 <a href="https://dbxio.com">DBX 官网</a> ·
@@ -109,13 +109,13 @@
 
 ## sav7ng DBX 插件矩阵
 
-`sav7ng` 出品的 DBX 插件遵循统一的设计与工程规范：**原生融合 DBX 浅/深色极简主题**、**纯 Go Native Sidecar 架构**、**最小权限分级的 MCP 工具集**，开箱即用并支持通过 AI 客户端跨插件联动编排，构建一站式研发协作与运维工作台。
+`sav7ng` 出品的 DBX 插件遵循统一的设计与工程规范：**统一的「珠白陶瓷 × 同心微距光边」家族视觉规范**、**原生融合 DBX 浅/深色极简主题**、**纯 Go Native Sidecar 架构**、**最小权限分级的 MCP 工具集**，开箱即用并支持通过 AI 客户端跨插件联动编排，构建一站式研发协作与运维工作台。
 
 | Logo | 插件 | 适用平台 | 核心能力 | MCP 工具 | 状态 |
 | :---: | :--- | :--- | :--- | :---: | :---: |
 | <a href="https://github.com/sav7ng/dbx-plugin-zentao"><img src="./assets/plugin.svg" width="32" height="32" alt="dbx-plugin-zentao" /></a> | **[dbx-plugin-zentao](https://github.com/sav7ng/dbx-plugin-zentao)**（当前项目） | ZenTao 20.4+ | 我的地盘、工作报告、消息中心、需求/项目/执行/任务工时、Bug 跟踪 | 40 | 已上架 DBX Store |
 | <a href="https://github.com/sav7ng/dbx-plugin-xxl-job"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-xxl-job/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-xxl-job" /></a> | **[dbx-plugin-xxl-job](https://github.com/sav7ng/dbx-plugin-xxl-job)** | XXL-JOB 2.3.x / 2.4.0 / 3.x | 可视化控制台、任务调度与实时日志查看、AI 发版编排 | 27 | 开源发布 |
-| <a href="https://github.com/sav7ng/dbx-plugin-jenkins"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-jenkins/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-jenkins" /></a> | **[dbx-plugin-jenkins](https://github.com/sav7ng/dbx-plugin-jenkins)** | Jenkins CI/CD | 集群概览、参数化构建、Pipeline 阶段、实时增量日志、构建队列、节点执行器与发版编排 | 24 | 开源发布 |
+| <a href="https://github.com/sav7ng/dbx-plugin-jenkins"><img src="https://raw.githubusercontent.com/sav7ng/dbx-plugin-jenkins/main/assets/plugin.svg" width="32" height="32" alt="dbx-plugin-jenkins" /></a> | **[dbx-plugin-jenkins](https://github.com/sav7ng/dbx-plugin-jenkins)** | Jenkins 2.x LTS / Weekly | Folder/Multibranch、参数化构建、Pipeline 阶段、实时增量日志、发版门禁与波次触发 | 24 | 开源发布 |
 | 🧩 | **更多研发 / 运维插件** | — | 持续按同一视觉与 MCP 联动规范扩展 | — | Coming Soon |
 
 > **跨插件 AI 联动示例**：在 DBX AI 助手或 Claude Code / Cursor 中同时启用 `dbx-plugin-zentao`、`dbx-plugin-jenkins` 与 `dbx-plugin-xxl-job` 后，可一句话串联**「查询禅道待处理任务 → 触发 Jenkins 参数化构建并追踪 Pipeline 与实时日志 → 检查/触发对应 XXL-JOB 调度任务 → 回写禅道任务状态、工时与今日工作日报」**。

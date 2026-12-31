@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -38,17 +39,23 @@ type TaskCreateInput struct {
 }
 
 type TaskUpdateInput struct {
-	ID         int     `json:"id"`
-	Name       string  `json:"name"`
-	Type       string  `json:"type"`
-	AssignedTo string  `json:"assignedTo"`
-	Pri        int     `json:"pri"`
-	Estimate   float64 `json:"estimate"`
-	EstStarted string  `json:"estStarted"`
-	Deadline   string  `json:"deadline"`
-	Story      int     `json:"story"`
-	Module     int     `json:"module"`
-	FromBug    int     `json:"fromBug"`
+	ID         int       `json:"id"`
+	Name       string    `json:"name"`
+	Type       string    `json:"type"`
+	Status     string    `json:"status"`
+	AssignedTo *string   `json:"assignedTo"`
+	Pri        int       `json:"pri"`
+	Estimate   *float64  `json:"estimate"`
+	Left       *float64  `json:"left"`
+	EstStarted *string   `json:"estStarted"`
+	Deadline   *string   `json:"deadline"`
+	Desc       *string   `json:"desc"`
+	Keywords   *string   `json:"keywords"`
+	Mailto     *[]string `json:"mailto"`
+	Comment    string    `json:"comment"`
+	Story      int       `json:"story"`
+	Module     int       `json:"module"`
+	FromBug    int       `json:"fromBug"`
 }
 
 type TaskTransitionInput struct {
@@ -89,8 +96,12 @@ type rawTask struct {
 	Deadline     zentao.FlexString `json:"deadline"`
 	EstStarted   zentao.FlexString `json:"estStarted"`
 	RealStarted  zentao.FlexString `json:"realStarted"`
-	Desc         zentao.FlexString `json:"desc"`
-	OpenedBy     zentao.FlexUser   `json:"openedBy"`
+	Desc         zentao.FlexString      `json:"desc"`
+	Keywords     zentao.FlexString      `json:"keywords"`
+	Mailto       zentao.FlexAccountList `json:"mailto"`
+	Mode         zentao.FlexString      `json:"mode"`
+	Progress     zentao.FlexFloat       `json:"progress"`
+	OpenedBy     zentao.FlexUser        `json:"openedBy"`
 	OpenedDate   zentao.FlexString `json:"openedDate"`
 	AssignedTo   zentao.FlexUser   `json:"assignedTo"`
 	FinishedBy   zentao.FlexUser   `json:"finishedBy"`
@@ -100,6 +111,22 @@ type rawTask struct {
 }
 
 func (s *Service) convertTask(r rawTask) zentao.Task {
+	consumed := float64(r.Consumed)
+	left := float64(r.Left)
+	status := string(r.Status)
+	progress := float64(r.Progress)
+	if progress == 0 {
+		if (consumed + left) > 0 {
+			progress = (consumed / (consumed + left)) * 100
+		} else if strings.EqualFold(status, "done") && left == 0 && consumed > 0 {
+			progress = 100
+		}
+	}
+	var mailto []string
+	if len(r.Mailto) > 0 {
+		mailto = make([]string, len(r.Mailto))
+		copy(mailto, r.Mailto)
+	}
 	return zentao.Task{
 		ID:           int(r.ID),
 		Project:      int(r.Project),
@@ -110,15 +137,19 @@ func (s *Service) convertTask(r rawTask) zentao.Task {
 		Parent:       int(r.Parent),
 		Name:         string(r.Name),
 		Type:         string(r.Type),
-		Status:       string(r.Status),
+		Status:       status,
 		Pri:          int(r.Pri),
 		Estimate:     float64(r.Estimate),
-		Consumed:     float64(r.Consumed),
-		Left:         float64(r.Left),
+		Consumed:     consumed,
+		Left:         left,
 		Deadline:     string(r.Deadline),
 		EstStarted:   string(r.EstStarted),
 		RealStarted:  string(r.RealStarted),
 		Desc:         string(r.Desc),
+		Keywords:     string(r.Keywords),
+		Mailto:       mailto,
+		Mode:         string(r.Mode),
+		Progress:     progress,
 		OpenedBy:     s.displayUser(r.OpenedBy.Account, r.OpenedBy.Realname),
 		OpenedDate:   string(r.OpenedDate),
 		AssignedTo:   r.AssignedTo.Account,
@@ -362,9 +393,34 @@ func (s *Service) GetTask(ctx context.Context, id int) (*zentao.Task, *zentao.AP
 		}
 		if json.Unmarshal(data, &p) == nil {
 			s.mergeUserMap(zentao.DecodeStringMap(p.Users))
-			if !haveTask && int(p.Task.ID) > 0 {
-				task = s.convertTask(p.Task.rawTask)
-				haveTask = true
+			if int(p.Task.ID) > 0 {
+				pageTask := s.convertTask(p.Task.rawTask)
+				if !haveTask {
+					task = pageTask
+					haveTask = true
+				} else {
+					if task.Keywords == "" {
+						task.Keywords = pageTask.Keywords
+					}
+					if len(task.Mailto) == 0 && len(pageTask.Mailto) > 0 {
+						task.Mailto = pageTask.Mailto
+					}
+					if task.Mode == "" {
+						task.Mode = pageTask.Mode
+					}
+					if task.Desc == "" {
+						task.Desc = pageTask.Desc
+					}
+					if normalizeZenTaoDate(task.EstStarted) == "" && normalizeZenTaoDate(pageTask.EstStarted) != "" {
+						task.EstStarted = pageTask.EstStarted
+					}
+					if normalizeZenTaoDate(task.Deadline) == "" && normalizeZenTaoDate(pageTask.Deadline) != "" {
+						task.Deadline = pageTask.Deadline
+					}
+					if task.Progress == 0 {
+						task.Progress = pageTask.Progress
+					}
+				}
 			}
 			task.Actions = decodeActions(p.Actions)
 			type rawEffort struct {
@@ -470,31 +526,149 @@ func (s *Service) CreateTask(ctx context.Context, in TaskCreateInput) (*zentao.T
 	return &zentao.Task{Execution: in.Execution, Name: in.Name, Type: taskType, Pri: pri}, nil
 }
 
+var validTaskStatuses = map[string]bool{
+	"wait":   true,
+	"doing":  true,
+	"done":   true,
+	"pause":  true,
+	"cancel": true,
+	"closed": true,
+}
+
+func normalizeZenTaoDate(v string) string {
+	s := strings.TrimSpace(v)
+	if s == "" || s == "0000-00-00" || s == "0000-00-00 00:00:00" {
+		return ""
+	}
+	return s
+}
+
+func normalizeAccountList(list []string) []string {
+	if len(list) == 0 {
+		return []string{}
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		acc := strings.TrimSpace(item)
+		if acc == "" || acc == "0" || seen[acc] {
+			continue
+		}
+		seen[acc] = true
+		out = append(out, acc)
+	}
+	return out
+}
+
+func hasTaskUpdateFields(in TaskUpdateInput) bool {
+	return strings.TrimSpace(in.Name) != "" ||
+		strings.TrimSpace(in.Type) != "" ||
+		strings.TrimSpace(in.Status) != "" ||
+		in.AssignedTo != nil ||
+		in.Pri != 0 ||
+		in.Estimate != nil ||
+		in.Left != nil ||
+		in.EstStarted != nil ||
+		in.Deadline != nil ||
+		in.Desc != nil ||
+		in.Keywords != nil ||
+		in.Mailto != nil ||
+		strings.TrimSpace(in.Comment) != "" ||
+		in.Story > 0 ||
+		in.Module > 0 ||
+		in.FromBug > 0
+}
+
 func (s *Service) UpdateTask(ctx context.Context, in TaskUpdateInput) (map[string]any, *zentao.APIError) {
 	if in.ID <= 0 {
 		return nil, zentao.NewError(zentao.ErrInvalidParams, "任务 ID 无效")
 	}
+	if in.Pri != 0 && (in.Pri < 1 || in.Pri > 4) {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "优先级必须在 1 到 4 之间")
+	}
+	if in.Estimate != nil && *in.Estimate < 0 {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "预计工时不能小于 0")
+	}
+	if in.Left != nil && *in.Left < 0 {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "预计剩余工时不能小于 0")
+	}
+	status := strings.ToLower(strings.TrimSpace(in.Status))
+	if status != "" && !validTaskStatuses[status] {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "不支持的任务状态: "+in.Status)
+	}
+	in.Status = status
+	if !hasTaskUpdateFields(in) {
+		return nil, zentao.NewError(zentao.ErrInvalidParams, "未提供需要更新的任务字段")
+	}
+
+	needsPageEdit := status != "" ||
+		in.Left != nil ||
+		in.Keywords != nil ||
+		in.Mailto != nil ||
+		strings.TrimSpace(in.Comment) != ""
+
+	if needsPageEdit {
+		res, pageErr := s.updateTaskViaPageEdit(ctx, in)
+		if pageErr == nil {
+			return res, nil
+		}
+		if pageErr.Code == zentao.ErrPageAPI || pageErr.Code == zentao.ErrAuth {
+			if restRes, restErr := s.updateTaskViaRest(ctx, in); restErr == nil {
+				return restRes, nil
+			}
+		}
+		return nil, pageErr
+	}
+
+	res, restErr := s.updateTaskViaRest(ctx, in)
+	if restErr == nil {
+		return res, nil
+	}
+	if restErr.Code != zentao.ErrInvalidParams {
+		if pageRes, pageErr := s.updateTaskViaPageEdit(ctx, in); pageErr == nil {
+			return pageRes, nil
+		}
+	}
+	return nil, restErr
+}
+
+func (s *Service) updateTaskViaRest(ctx context.Context, in TaskUpdateInput) (map[string]any, *zentao.APIError) {
 	payload := map[string]any{}
-	if in.Name != "" {
+	if strings.TrimSpace(in.Name) != "" {
 		payload["name"] = strings.TrimSpace(in.Name)
 	}
-	if in.Type != "" {
+	if strings.TrimSpace(in.Type) != "" {
 		payload["type"] = strings.TrimSpace(in.Type)
 	}
-	if in.AssignedTo != "" {
-		payload["assignedTo"] = strings.TrimSpace(in.AssignedTo)
+	if in.Status != "" {
+		payload["status"] = in.Status
+	}
+	if in.AssignedTo != nil {
+		payload["assignedTo"] = strings.TrimSpace(*in.AssignedTo)
 	}
 	if in.Pri > 0 {
 		payload["pri"] = in.Pri
 	}
-	if in.Estimate > 0 {
-		payload["estimate"] = in.Estimate
+	if in.Estimate != nil {
+		payload["estimate"] = *in.Estimate
 	}
-	if in.EstStarted != "" {
-		payload["estStarted"] = strings.TrimSpace(in.EstStarted)
+	if in.Left != nil {
+		payload["left"] = *in.Left
 	}
-	if in.Deadline != "" {
-		payload["deadline"] = strings.TrimSpace(in.Deadline)
+	if in.EstStarted != nil {
+		payload["estStarted"] = normalizeZenTaoDate(*in.EstStarted)
+	}
+	if in.Deadline != nil {
+		payload["deadline"] = normalizeZenTaoDate(*in.Deadline)
+	}
+	if in.Desc != nil {
+		payload["desc"] = *in.Desc
+	}
+	if in.Keywords != nil {
+		payload["keywords"] = strings.TrimSpace(*in.Keywords)
+	}
+	if in.Mailto != nil {
+		payload["mailto"] = normalizeAccountList(*in.Mailto)
 	}
 	if in.Story > 0 {
 		payload["story"] = in.Story
@@ -508,6 +682,167 @@ func (s *Service) UpdateTask(ctx context.Context, in TaskUpdateInput) (map[strin
 	if _, err := s.client.RestRequest(ctx, http.MethodPut, fmt.Sprintf("/tasks/%d", in.ID), payload); err != nil {
 		return nil, err
 	}
+	return map[string]any{"success": true, "id": in.ID, "message": "任务已更新"}, nil
+}
+
+func (s *Service) updateTaskViaPageEdit(ctx context.Context, in TaskUpdateInput) (map[string]any, *zentao.APIError) {
+	params := []zentao.QueryParam{{Key: "taskID", Value: intStr(in.ID)}}
+
+	var cur zentao.Task
+	haveCur := false
+	var lastErr *zentao.APIError
+
+	if editData, err := s.client.PageGet(ctx, "task", "edit", params); err == nil {
+		var p struct {
+			Task  rawTask         `json:"task"`
+			Users json.RawMessage `json:"users"`
+		}
+		if json.Unmarshal(editData, &p) == nil {
+			s.mergeUserMap(zentao.DecodeStringMap(p.Users))
+			if int(p.Task.ID) > 0 {
+				cur = s.convertTask(p.Task)
+				haveCur = true
+			}
+		}
+	} else {
+		lastErr = err
+		if err.Code == zentao.ErrAuth {
+			return nil, err
+		}
+	}
+
+	if !haveCur {
+		fetched, err := s.GetTask(ctx, in.ID)
+		if err != nil {
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, err
+		}
+		if fetched != nil {
+			cur = *fetched
+			haveCur = true
+		}
+	}
+	if !haveCur {
+		return nil, zentao.NewError(zentao.ErrUpstream, "未能读取当前任务信息")
+	}
+
+	form := url.Values{}
+	if cur.Execution > 0 {
+		form.Set("execution", intStr(cur.Execution))
+	}
+	if in.Module > 0 {
+		form.Set("module", intStr(in.Module))
+	} else {
+		form.Set("module", intStr(cur.Module))
+	}
+	if in.Story > 0 {
+		form.Set("story", intStr(in.Story))
+	} else {
+		form.Set("story", intStr(cur.Story))
+	}
+	if in.FromBug > 0 {
+		form.Set("fromBug", intStr(in.FromBug))
+	} else {
+		form.Set("fromBug", intStr(cur.FromBug))
+	}
+	if cur.Parent > 0 {
+		form.Set("parent", intStr(cur.Parent))
+	}
+
+	if strings.TrimSpace(in.Name) != "" {
+		form.Set("name", strings.TrimSpace(in.Name))
+	} else {
+		form.Set("name", cur.Name)
+	}
+	if in.Desc != nil {
+		form.Set("desc", *in.Desc)
+	} else {
+		form.Set("desc", cur.Desc)
+	}
+	if strings.TrimSpace(in.Type) != "" {
+		form.Set("type", strings.TrimSpace(in.Type))
+	} else {
+		form.Set("type", cur.Type)
+	}
+	if in.Status != "" {
+		form.Set("status", in.Status)
+	} else {
+		form.Set("status", cur.Status)
+	}
+	if in.Pri > 0 {
+		form.Set("pri", intStr(in.Pri))
+	} else {
+		form.Set("pri", intStr(cur.Pri))
+	}
+	if in.AssignedTo != nil {
+		form.Set("assignedTo", strings.TrimSpace(*in.AssignedTo))
+	} else {
+		form.Set("assignedTo", cur.AssignedTo)
+	}
+	if in.Estimate != nil {
+		form.Set("estimate", floatStr(*in.Estimate))
+	} else {
+		form.Set("estimate", floatStr(cur.Estimate))
+	}
+	form.Set("consumed", floatStr(cur.Consumed))
+	if in.Left != nil {
+		form.Set("left", floatStr(*in.Left))
+	} else {
+		form.Set("left", floatStr(cur.Left))
+	}
+	if in.EstStarted != nil {
+		form.Set("estStarted", normalizeZenTaoDate(*in.EstStarted))
+	} else {
+		form.Set("estStarted", normalizeZenTaoDate(cur.EstStarted))
+	}
+	if in.Deadline != nil {
+		form.Set("deadline", normalizeZenTaoDate(*in.Deadline))
+	} else {
+		form.Set("deadline", normalizeZenTaoDate(cur.Deadline))
+	}
+	if in.Keywords != nil {
+		form.Set("keywords", strings.TrimSpace(*in.Keywords))
+	} else {
+		form.Set("keywords", cur.Keywords)
+	}
+
+	var mailtoList []string
+	if in.Mailto != nil {
+		mailtoList = normalizeAccountList(*in.Mailto)
+	} else {
+		mailtoList = normalizeAccountList(cur.Mailto)
+	}
+	if len(mailtoList) > 0 {
+		for _, acc := range mailtoList {
+			form.Add("mailto[]", acc)
+		}
+	} else {
+		form.Set("mailto", "")
+	}
+
+	// Always include comment key so ZenTao's PHP if(!empty($_POST)) branch triggers.
+	form.Set("comment", strings.TrimSpace(in.Comment))
+
+	data, err := s.client.PagePost(ctx, "task", "edit", params, form)
+	if err != nil {
+		return nil, err
+	}
+
+	var viewCheck struct {
+		Result     zentao.FlexString `json:"result"`
+		Status     zentao.FlexString `json:"status"`
+		Executions json.RawMessage   `json:"executions"`
+		Modules    json.RawMessage   `json:"modules"`
+	}
+	if json.Unmarshal(data, &viewCheck) == nil {
+		if viewCheck.Result == "" && viewCheck.Status == "" &&
+			(len(bytes.TrimSpace(viewCheck.Executions)) > 0 || len(bytes.TrimSpace(viewCheck.Modules)) > 0) {
+			return nil, zentao.NewError(zentao.ErrUpstream, "禅道未保存任务修改（返回了编辑表单页），请检查字段或账号权限")
+		}
+	}
+
 	return map[string]any{"success": true, "id": in.ID, "message": "任务已更新"}, nil
 }
 

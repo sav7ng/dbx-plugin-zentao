@@ -289,6 +289,12 @@ export function formatStatusLabel(value?: string, locale?: string): string {
   return formatEnumLabel(STATUS_LABEL_MAP, value, locale);
 }
 
+const TASK_STATUS_KEYS = ['wait', 'doing', 'done', 'pause', 'cancel', 'closed'] as const;
+
+export function getTaskStatusOptions(locale?: string): Array<{ value: string; label: string }> {
+  return buildEnumOptions(TASK_STATUS_KEYS, STATUS_LABEL_MAP, locale);
+}
+
 export function getStatusFilterOptions(
   keys: readonly string[],
   allLabel: string,

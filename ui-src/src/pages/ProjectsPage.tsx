@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, Empty, Flex, Progress, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Flex, Progress, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
 import {
   CalendarOutlined,
   CheckCircleFilled,
   ExportOutlined,
   LeftOutlined,
+  PushpinFilled,
+  PushpinOutlined,
   RightOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -21,7 +23,7 @@ import type { Execution, Project } from '../types/zentao';
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { connectionId, locale, t, projects, refreshTick, setPendingExecutionNav, remember } = useWorkbench();
+  const { connectionId, locale, t, projects, refreshTick, setPendingExecutionNav, remember, isPinned, togglePin } = useWorkbench();
   const isEn = locale === 'en';
   const [selectedProjectId, setSelectedProjectId] = useState<number>(0);
   const [executions, setExecutions] = useState<Execution[]>([]);
@@ -254,6 +256,7 @@ export const ProjectsPage: React.FC = () => {
           loading={loadingExec}
           size="middle"
           dataSource={executions}
+          scroll={{ x: 980 }}
           pagination={{ pageSize: 12 }}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
@@ -276,20 +279,42 @@ export const ProjectsPage: React.FC = () => {
             },
             {
               title: t.actions,
-              width: 120,
-              render: (_, r) => (
-                <TableActionGroup>
-                  <TableActionButton
-                    icon={<ExportOutlined />}
-                    label={isEn ? 'View Tasks' : '查看任务'}
-                    tone="primary"
-                    onClick={() => {
-                      setPendingExecutionNav({ projectId: r.project || selectedProjectId, executionId: r.id });
-                      navigate('/tasks');
-                    }}
-                  />
-                </TableActionGroup>
-              ),
+              width: 156,
+              fixed: 'right',
+              render: (_, r) => {
+                const execPinned = isPinned('execution', r.id);
+                return (
+                  <TableActionGroup>
+                    <TableActionButton
+                      icon={execPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                      tooltip={execPinned ? t.unpinFromSidebar : t.pinToSidebar}
+                      tone={execPinned ? 'warning' : 'default'}
+                      onClick={() => {
+                        const nowPinned = togglePin({
+                          kind: 'execution',
+                          key: r.id,
+                          label: r.name,
+                          meta: { projectId: r.project || selectedProjectId, executionId: r.id },
+                        });
+                        message.success(
+                          nowPinned
+                            ? (isEn ? `Pinned "${r.name}" to sidebar` : `已置顶执行「${r.name}」`)
+                            : (isEn ? 'Unpinned execution' : '已取消置顶'),
+                        );
+                      }}
+                    />
+                    <TableActionButton
+                      icon={<ExportOutlined />}
+                      label={isEn ? 'View Tasks' : '查看任务'}
+                      tone="primary"
+                      onClick={() => {
+                        setPendingExecutionNav({ projectId: r.project || selectedProjectId, executionId: r.id });
+                        navigate('/tasks');
+                      }}
+                    />
+                  </TableActionGroup>
+                );
+              },
             },
           ]}
         />

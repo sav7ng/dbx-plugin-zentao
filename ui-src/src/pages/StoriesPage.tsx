@@ -19,7 +19,7 @@ import {
   Table,
   message,
 } from 'antd';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { ActionHistoryList } from '../components/ActionHistoryList';
 import { CopyableId } from '../components/CopyableId';
@@ -27,6 +27,7 @@ import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { SafeHtml } from '../components/SafeHtml';
 import { PriorityTag, StatusTag } from '../components/StatusTag';
+import { TableActionButton, TableActionGroup } from '../components/TableActionButton';
 import { compareNumber, compareText } from '../utils/sort';
 import {
   formatStoryCategory,
@@ -40,7 +41,21 @@ import { useWorkbench } from '../context/WorkbenchContext';
 import type { PagedResult, Story } from '../types/zentao';
 
 export const StoriesPage: React.FC = () => {
-  const { connectionId, locale, t, refreshTick, status, products, users, remember, recall } = useWorkbench();
+  const {
+    connectionId,
+    locale,
+    t,
+    refreshTick,
+    status,
+    products,
+    users,
+    remember,
+    recall,
+    pendingStoryNav,
+    setPendingStoryNav,
+    isPinned,
+    togglePin,
+  } = useWorkbench();
   const currentAccount = status?.profile?.account || '';
   const assigneeInitRef = useRef(Boolean(currentAccount));
   const [productId, setProductId] = useState<number>(0);
@@ -120,7 +135,7 @@ export const StoriesPage: React.FC = () => {
       }));
   }, [status?.profile, users, result.items]);
 
-  const openDetail = async (id: number) => {
+  const openDetail = useCallback(async (id: number) => {
     try {
       const st = await invokeRPC<Story>('zentao/stories/get', { connectionId, id });
       setDetail(st);
@@ -133,7 +148,20 @@ export const StoriesPage: React.FC = () => {
     } catch (err) {
       message.error(err instanceof Error ? err.message : String(err));
     }
-  };
+  }, [connectionId, transForm, status?.profile?.account]);
+
+  useEffect(() => {
+    if (!connectionId || !pendingStoryNav) return;
+    if (pendingStoryNav.productId && pendingStoryNav.productId > 0) {
+      setProductId(pendingStoryNav.productId);
+      void remember('lastProductId', pendingStoryNav.productId);
+    }
+    const targetId = pendingStoryNav.storyId;
+    setPendingStoryNav(null);
+    if (targetId > 0) {
+      void openDetail(targetId);
+    }
+  }, [connectionId, pendingStoryNav, setPendingStoryNav, remember, openDetail]);
 
   const handleCreate = async () => {
     try {
@@ -231,6 +259,7 @@ export const StoriesPage: React.FC = () => {
           loading={loading}
           size="middle"
           dataSource={result.items}
+          scroll={{ x: 860 }}
           pagination={{ pageSize: 20, showSizeChanger: true }}
           columns={[
             { title: 'ID', dataIndex: 'id', width: 92, sorter: (a, b) => compareNumber(a.id, b.id), render: (v) => <CopyableId id={v} /> },
@@ -258,6 +287,36 @@ export const StoriesPage: React.FC = () => {
               render: (v, r) => v || r.assignedTo || '-',
             },
             { title: t.estimate, dataIndex: 'estimate', width: 96, sorter: (a, b) => compareNumber(a.estimate, b.estimate) },
+            {
+              title: t.actions,
+              width: 84,
+              fixed: 'right',
+              render: (_, row) => {
+                const storyPinned = isPinned('story', row.id);
+                return (
+                  <TableActionGroup>
+                    <TableActionButton
+                      icon={storyPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                      tooltip={storyPinned ? t.unpinFromSidebar : t.pinToSidebar}
+                      tone={storyPinned ? 'warning' : 'default'}
+                      onClick={() => {
+                        const nowPinned = togglePin({
+                          kind: 'story',
+                          key: row.id,
+                          label: row.title,
+                          meta: { productId: row.product || productId || undefined },
+                        });
+                        message.success(
+                          nowPinned
+                            ? (locale === 'en' ? 'Pinned story to sidebar' : '已将需求置顶到侧栏')
+                            : (locale === 'en' ? 'Unpinned story' : '已取消置顶'),
+                        );
+                      }}
+                    />
+                  </TableActionGroup>
+                );
+              },
+            },
           ]}
         />
       </Card>
@@ -282,9 +341,30 @@ export const StoriesPage: React.FC = () => {
         title={detail ? `#${detail.id} ${detail.title}` : ''}
         extra={
           detail && (
-            <Popconfirm title={t.confirmDelete} onConfirm={() => void handleDelete(detail.id)}>
-              <Button danger size="small" icon={<DeleteOutlined />}>{t.delete}</Button>
-            </Popconfirm>
+            <Space size={6}>
+              <Button
+                size="small"
+                icon={isPinned('story', detail.id) ? <PushpinFilled style={{ color: '#d97706' }} /> : <PushpinOutlined />}
+                onClick={() => {
+                  const nowPinned = togglePin({
+                    kind: 'story',
+                    key: detail.id,
+                    label: detail.title,
+                    meta: { productId: detail.product || productId || undefined },
+                  });
+                  message.success(
+                    nowPinned
+                      ? (locale === 'en' ? 'Pinned story to sidebar' : '已将需求置顶到侧栏')
+                      : (locale === 'en' ? 'Unpinned story' : '已取消置顶'),
+                  );
+                }}
+              >
+                {isPinned('story', detail.id) ? t.pinned : t.pin}
+              </Button>
+              <Popconfirm title={t.confirmDelete} onConfirm={() => void handleDelete(detail.id)}>
+                <Button danger size="small" icon={<DeleteOutlined />}>{t.delete}</Button>
+              </Popconfirm>
+            </Space>
           )
         }
       >

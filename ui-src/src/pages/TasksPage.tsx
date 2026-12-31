@@ -14,16 +14,19 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   message,
 } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { EditOutlined, PlusOutlined, PushpinFilled, PushpinOutlined } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
 import { CopyableId } from '../components/CopyableId';
 import { StringDatePicker, isDueToday, todayLocal } from '../components/DateInputs';
 import { FilterToolbar } from '../components/FilterToolbar';
 import { PageHeader } from '../components/PageHeader';
 import { PriorityTag, StatusTag } from '../components/StatusTag';
+import { TableActionButton, TableActionGroup } from '../components/TableActionButton';
 import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
+import { TaskEditModal } from '../components/TaskEditModal';
 import { compareDate, compareNumber, compareText } from '../utils/sort';
 import { formatTaskType, getPriorityOptions, getStatusFilterOptions, getTaskTypeOptions } from '../utils/zentaoEnums';
 import { useWorkbench } from '../context/WorkbenchContext';
@@ -42,10 +45,13 @@ export const TasksPage: React.FC = () => {
     setPendingExecutionNav,
     remember,
     recall,
+    isPinned,
+    togglePin,
   } = useWorkbench();
 
   const currentAccount = status?.profile?.account || '';
   const assigneeInitRef = useRef(Boolean(currentAccount));
+  const pendingExecIdRef = useRef<number>(0);
   const [projectId, setProjectId] = useState(0);
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [executionId, setExecutionId] = useState(0);
@@ -56,13 +62,15 @@ export const TasksPage: React.FC = () => {
   const [error, setError] = useState('');
   const [result, setResult] = useState<PagedResult<Task>>({ items: [], total: 0, page: 1, limit: 50 });
   const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [form] = Form.useForm();
 
-  // Consume deep-link navigation from ProjectsPage / MyDashboardPage.
+  // Consume deep-link navigation from ProjectsPage / MyDashboardPage / Pinned sidebar.
   useEffect(() => {
     if (pendingExecutionNav) {
       if (pendingExecutionNav.projectId > 0) setProjectId(pendingExecutionNav.projectId);
+      pendingExecIdRef.current = pendingExecutionNav.executionId;
       setExecutionId(pendingExecutionNav.executionId);
       if (pendingExecutionNav.taskId) setActiveTaskId(pendingExecutionNav.taskId);
       setPendingExecutionNav(null);
@@ -85,6 +93,17 @@ export const TasksPage: React.FC = () => {
       .then((res) => {
         const items = res.items || [];
         setExecutions(items);
+        if (pendingExecIdRef.current > 0) {
+          const target = pendingExecIdRef.current;
+          if (items.some((e) => e.id === target)) {
+            setExecutionId(target);
+            pendingExecIdRef.current = 0;
+          } else {
+            // Keep target executionId intact when navigating directly via pin/deep-link.
+            pendingExecIdRef.current = 0;
+          }
+          return;
+        }
         if (items.length > 0 && !items.some((e) => e.id === executionId)) {
           setExecutionId(items[0].id);
         }
@@ -207,6 +226,45 @@ export const TasksPage: React.FC = () => {
           options={executions.map((e) => ({ value: e.id, label: `#${e.id} ${e.name}` }))}
           onChange={setExecutionId}
         />
+        <Tooltip
+          title={
+            executionId && isPinned('execution', executionId)
+              ? t.unpinFromSidebar
+              : t.pinToSidebar
+          }
+        >
+          <Button
+            disabled={!executionId}
+            icon={
+              executionId && isPinned('execution', executionId) ? (
+                <PushpinFilled style={{ color: '#d97706' }} />
+              ) : (
+                <PushpinOutlined />
+              )
+            }
+            aria-label={
+              executionId && isPinned('execution', executionId)
+                ? t.unpinFromSidebar
+                : t.pinToSidebar
+            }
+            onClick={() => {
+              if (!executionId) return;
+              const currentExec = executions.find((e) => e.id === executionId);
+              const label = currentExec?.name || `#${executionId}`;
+              const nowPinned = togglePin({
+                kind: 'execution',
+                key: executionId,
+                label,
+                meta: { projectId: currentExec?.project || projectId, executionId },
+              });
+              message.success(
+                nowPinned
+                  ? (locale === 'en' ? `Pinned "${label}" to sidebar` : `已置顶执行「${label}」`)
+                  : (locale === 'en' ? 'Unpinned execution' : '已取消置顶'),
+              );
+            }}
+          />
+        </Tooltip>
         <Select
           style={{ width: 130 }}
           value={statusFilter}
@@ -241,6 +299,7 @@ export const TasksPage: React.FC = () => {
           loading={loading}
           size="middle"
           dataSource={result.items}
+          scroll={{ x: 1180 }}
           pagination={{ pageSize: 20, showSizeChanger: true }}
           rowClassName={(row) => (isDueToday(row.deadline, row.status, today) ? 'zt-row-due-today' : '')}
           columns={[
@@ -288,6 +347,45 @@ export const TasksPage: React.FC = () => {
                   <span className="tabular-nums" style={{ whiteSpace: 'nowrap' }}>{v || '-'}</span>
                 ),
             },
+            {
+              title: t.actions,
+              width: 116,
+              fixed: 'right',
+              render: (_, row) => {
+                const taskPinned = isPinned('task', row.id);
+                return (
+                  <TableActionGroup>
+                    <TableActionButton
+                      icon={<EditOutlined />}
+                      tooltip={t.edit}
+                      tone="primary"
+                      onClick={() => setEditingTaskId(row.id)}
+                    />
+                    <TableActionButton
+                      icon={taskPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                      tooltip={taskPinned ? t.unpinFromSidebar : t.pinToSidebar}
+                      tone={taskPinned ? 'warning' : 'default'}
+                      onClick={() => {
+                        const nowPinned = togglePin({
+                          kind: 'task',
+                          key: row.id,
+                          label: row.name,
+                          meta: {
+                            projectId: row.project || projectId,
+                            executionId: row.execution || executionId,
+                          },
+                        });
+                        message.success(
+                          nowPinned
+                            ? (locale === 'en' ? 'Pinned task to sidebar' : '已将任务置顶到侧栏')
+                            : (locale === 'en' ? 'Unpinned task' : '已取消置顶'),
+                        );
+                      }}
+                    />
+                  </TableActionGroup>
+                );
+              },
+            },
           ]}
         />
       </Card>
@@ -327,6 +425,13 @@ export const TasksPage: React.FC = () => {
         assigneeOptions={assigneeOptions}
         onClose={() => setActiveTaskId(null)}
         onChanged={() => void loadTasks()}
+      />
+
+      <TaskEditModal
+        taskId={editingTaskId}
+        assigneeOptions={assigneeOptions}
+        onClose={() => setEditingTaskId(null)}
+        onSaved={() => void loadTasks()}
       />
     </Space>
   );

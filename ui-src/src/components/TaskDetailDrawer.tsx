@@ -22,9 +22,12 @@ import {
   CheckCircleOutlined,
   ClockCircleOutlined,
   DeleteOutlined,
+  EditOutlined,
   ExportOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
+  PushpinFilled,
+  PushpinOutlined,
   RollbackOutlined,
 } from '@ant-design/icons';
 import { invokeRPC } from '../bridge/dbx';
@@ -37,6 +40,7 @@ import { CopyableId } from './CopyableId';
 import { StringDatePicker, todayLocal } from './DateInputs';
 import { SafeHtml } from './SafeHtml';
 import { PriorityTag, StatusTag } from './StatusTag';
+import { TaskEditModal } from './TaskEditModal';
 
 interface AssigneeOption {
   value: string;
@@ -77,13 +81,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
   onChanged,
   onOpenInTasks,
 }) => {
-  const { connectionId, locale, t, status } = useWorkbench();
+  const { connectionId, locale, t, status, isPinned, togglePin } = useWorkbench();
   const isEn = locale === 'en';
+  const taskPinned = taskId !== null && taskId > 0 ? isPinned('task', taskId) : false;
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<Task | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [transForm] = Form.useForm();
   const [workhourForm] = Form.useForm();
 
@@ -103,8 +109,19 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
         });
       }
     }
+    for (const acc of detail?.mailto || []) {
+      if (acc && !opts.some((opt) => opt.value === acc)) {
+        opts.push({ value: acc, label: acc });
+      }
+    }
     return opts;
-  }, [assigneeOptions, detail?.assignedTo, detail?.assignedName]);
+  }, [assigneeOptions, detail?.assignedTo, detail?.assignedName, detail?.mailto]);
+
+  const mailtoDisplay = useMemo(() => {
+    if (!detail?.mailto?.length) return '';
+    const labelMap = new Map(mergedAssigneeOptions.map((opt) => [opt.value, opt.label]));
+    return detail.mailto.map((acc) => labelMap.get(acc) || acc).join('、');
+  }, [detail?.mailto, mergedAssigneeOptions]);
 
   const defaultAssigneeForTask = useCallback(
     (task: Task): string | undefined => {
@@ -272,12 +289,12 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       destroyOnClose={false}
       title={
         detail ? (
-          <Space size={8} style={{ maxWidth: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, overflow: 'hidden' }}>
             <CopyableId id={detail.id} prefix="#" asTag />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span title={detail.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
               {detail.name}
             </span>
-          </Space>
+          </div>
         ) : taskId ? (
           `#${taskId}`
         ) : (
@@ -287,6 +304,37 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
       extra={
         detail && (
           <Space size={6}>
+            <Button
+              size="small"
+              icon={taskPinned ? <PushpinFilled style={{ color: '#d97706' }} /> : <PushpinOutlined />}
+              onClick={() => {
+                const nowPinned = togglePin({
+                  kind: 'task',
+                  key: detail.id,
+                  label: detail.name,
+                  meta: {
+                    projectId: detail.project || undefined,
+                    executionId: detail.execution || executionId || undefined,
+                  },
+                });
+                message.success(
+                  nowPinned
+                    ? (isEn ? 'Pinned task to sidebar' : '已将任务置顶到侧栏')
+                    : (isEn ? 'Unpinned task' : '已取消置顶'),
+                );
+              }}
+            >
+              {taskPinned ? t.pinned : t.pin}
+            </Button>
+            <Button
+              type="primary"
+              ghost
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => setEditOpen(true)}
+            >
+              {t.edit}
+            </Button>
             {onOpenInTasks && (
               <Button
                 size="small"
@@ -316,6 +364,14 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
               <Descriptions.Item label={t.assignee}>{detail.assignedName || detail.assignedTo || '-'}</Descriptions.Item>
               <Descriptions.Item label={t.estimate}>{detail.estimate}h</Descriptions.Item>
               <Descriptions.Item label={t.consumed}>{detail.consumed}h / {detail.left}h</Descriptions.Item>
+              <Descriptions.Item label={t.estStarted}>{detail.estStarted || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t.deadline} span={2}>{detail.deadline || '-'}</Descriptions.Item>
+              {detail.keywords ? (
+                <Descriptions.Item label={t.keywords} span={3}>{detail.keywords}</Descriptions.Item>
+              ) : null}
+              {mailtoDisplay ? (
+                <Descriptions.Item label={t.mailto} span={3}>{mailtoDisplay}</Descriptions.Item>
+              ) : null}
             </Descriptions>
 
             <Card size="small" title={isEn ? 'Description' : '任务描述'}>
@@ -439,6 +495,15 @@ export const TaskDetailDrawer: React.FC<TaskDetailDrawerProps> = ({
           </Space>
         )}
       </Spin>
+      <TaskEditModal
+        taskId={editOpen && detail ? detail.id : null}
+        assigneeOptions={mergedAssigneeOptions}
+        onClose={() => setEditOpen(false)}
+        onSaved={(id) => {
+          void loadTask(id);
+          onChanged();
+        }}
+      />
     </Drawer>
   );
 };
