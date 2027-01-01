@@ -26,3 +26,18 @@ coverage.*
 .idea/
 .vscode/
 *.swp
+
+# Local AI / OpenSpec / Vibecoding personal files
+.agents/
+openspec/
+.claude/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.gemini/
+.codex/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
